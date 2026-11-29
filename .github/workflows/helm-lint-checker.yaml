@@ -24,4 +24,5 @@ jobs:
       - name: Run helm lint
         # The chart has required parameters without defaults, so it is linted with the minimal profile.
         run: |
-          helm lint helm-templates/maas-service
+          helm lint helm-templates/maas-service \
+            -f helm-templates/maas-service/values-profiles/values-minimal.yaml
