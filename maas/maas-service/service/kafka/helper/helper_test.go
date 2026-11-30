@@ -513,6 +513,12 @@ func TestDeleteTopics_EmptyAndExternallyManaged(t *testing.T) {
 	assert.Nil(helper.DeleteTopics(ctx, []*model.TopicRegistration{topic}))
 }
 
+func TestDeleteTopicsOnInstance_Empty(t *testing.T) {
+	initTest(t)
+	assert.Nil(helper.deleteTopicsOnInstance(ctx, nil))
+	assert.Nil(helper.deleteTopicsOnInstance(ctx, []*model.TopicRegistration{}))
+}
+
 func TestDeleteTopics_AdminConnectError(t *testing.T) {
 	initTest(t)
 	saramaClient.EXPECT().

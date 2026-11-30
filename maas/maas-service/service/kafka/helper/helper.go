@@ -186,18 +186,18 @@ func (helper *HelperImpl) DeleteTopics(ctx context.Context, topics []*model.Topi
 	failures := map[*model.TopicRegistration]error{}
 	_ = measureTime(deleteMethodMetric, func() error {
 		grouped := make(map[string][]*model.TopicRegistration)
-		var order []string
+		var instanceIDs []string
 		for _, topic := range topics {
 			if topic.ExternallyManaged {
 				log.InfoC(ctx, "Topic `%v' is externally managed, skip deletion", topic.Topic)
 				continue
 			}
 			if _, found := grouped[topic.Instance]; !found {
-				order = append(order, topic.Instance)
+				instanceIDs = append(instanceIDs, topic.Instance)
 			}
 			grouped[topic.Instance] = append(grouped[topic.Instance], topic)
 		}
-		for _, instanceID := range order {
+		for _, instanceID := range instanceIDs {
 			for topic, deleteErr := range helper.deleteTopicsOnInstance(ctx, grouped[instanceID]) {
 				failures[topic] = deleteErr
 			}
@@ -211,6 +211,9 @@ func (helper *HelperImpl) DeleteTopics(ctx context.Context, topics []*model.Topi
 }
 
 func (helper *HelperImpl) deleteTopicsOnInstance(ctx context.Context, topics []*model.TopicRegistration) map[*model.TopicRegistration]error {
+	if len(topics) == 0 {
+		return nil
+	}
 	failures := map[*model.TopicRegistration]error{}
 	instance := topics[0].InstanceRef
 	admin, err := helper.createClusterAdmin(ctx, instance)
