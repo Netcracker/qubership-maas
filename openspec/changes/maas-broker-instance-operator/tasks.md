@@ -53,8 +53,8 @@ default false, so `main` stays releasable after every merge.
 
 ## 4. Operator skeleton (watch and claim, no writes to MaaS)
 
-- [ ] 4.1 Add `sigs.k8s.io/controller-runtime` (with client-go); `go mod tidy` and `go mod vendor`
-- [ ] 4.2 Go CR types for `KafkaInstance` / `RabbitInstance` (`api/v1` package), registered in a runtime scheme. The
+- [x] 4.1 Add `sigs.k8s.io/controller-runtime` (with client-go); `go mod tidy` and `go mod vendor`
+- [x] 4.2 Go CR types for `KafkaInstance` / `RabbitInstance` (`operator/api/v1` package), registered in a runtime scheme. The
       types are the source of the CRD schema: `+kubebuilder` markers carry descriptions, CEL rules, enums, short names,
       printer columns, selectable fields, and the status subresource. One `spec.address` (`KafkaAddress`: `protocol`
       enum, `saslMechanism`, `bootstrapServers`, `caCertSecretRef`). One `KafkaCredential` struct for both `admin` and
@@ -66,18 +66,18 @@ default false, so `main` stays releasable after every merge.
       (no `saslMechanism` on `PLAINTEXT`; reject `SASL_SSL` + `PLAIN` without `clientCert`,
       TLS without `caCertSecretRef`), each message naming the form that works. The top-level description says new
       instances get PG id = CR namespace; adopt is by URL set. `metadata.name` is not CEL-checked against namespace.
-- [ ] 4.3 Generate the CRDs with `controller-gen`: Makefile with a pinned `CONTROLLER_TOOLS_VERSION`; `make generate`
+- [x] 4.3 Generate the CRDs with `controller-gen`: Makefile with a pinned `CONTROLLER_TOOLS_VERSION`; `make generate`
       (DeepCopy), `make manifests` (raw CRD YAML into `crds/`, no Helm). This is the first commit of `crds/`, including
       `status.alias` and the `ALIAS` column; do not add chart CRDs. The generated files are never edited
       by hand (say so in `AGENTS.md`). CI fails when `make manifests` leaves a git diff. CI
       installs `crds/` into envtest, so the API server rejects bad metadata (for example a non-ASCII label key) before
       release
-- [ ] 4.4 `docs/operator_design.md`: link the `#### CRD` sections to `crds/` (sample CRs and field tables stay)
-- [ ] 4.5 Start the manager from `server.go` only when `OPERATOR_ENABLED`; Lease `maas-operator-leader` in
+- [x] 4.4 `docs/operator_design.md`: link the `#### CRD` sections to `crds/` (sample CRs and field tables stay)
+- [x] 4.5 Start the manager from `server.go` only when `OPERATOR_ENABLED`; Lease `maas-operator-leader` in
       `CLOUD_NAMESPACE`; only the leader watches; Fiber stays on all replicas; a manager failure does not stop HTTP
-- [ ] 4.6 Cluster watch of instance CRs; skip when `operatorNamespace` ≠ `CLOUD_NAMESPACE` (no PATCH); informer not
+- [x] 4.6 Cluster watch of instance CRs; skip when `operatorNamespace` ≠ `CLOUD_NAMESPACE` (no PATCH); informer not
       filtered on `generation`, so the `maas.netcracker.com/refresh` annotation enqueues a reconcile
-- [ ] 4.7 Unit tests: claim skip, leader-only start, operator disabled starts nothing, env `OPERATOR_ENABLED` reaches
+- [x] 4.7 Unit tests: claim skip, leader-only start, operator disabled starts nothing, env `OPERATOR_ENABLED` reaches
       `operator.enabled` (also turns the REST lock on); envtest applies the generated CRDs and checks valid and invalid
       sample CRs (CEL rules, immutable `operatorNamespace`, every Kafka credential rule and compatibility rejection)
 

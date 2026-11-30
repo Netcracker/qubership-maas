@@ -1,0 +1,205 @@
+package operator
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/gofiber/fiber/v3"
+	"github.com/golang/mock/gomock"
+	"github.com/netcracker/qubership-core-lib-go/v3/configloader"
+	"github.com/netcracker/qubership-maas/controller"
+	"github.com/netcracker/qubership-maas/model"
+	maasv1 "github.com/netcracker/qubership-maas/operator/api/v1"
+	mock_instance "github.com/netcracker/qubership-maas/service/instance/mock"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
+	"net/http"
+	"net/http/httptest"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"strings"
+)
+
+func TestManagerOptionsLeaderOnly(t *testing.T) {
+	opts := ManagerOptions("maas-core")
+	assert.True(t, opts.LeaderElection)
+	assert.Equal(t, "maas-operator-leader", opts.LeaderElectionID)
+	assert.Equal(t, "maas-core", opts.LeaderElectionNamespace)
+	assert.Equal(t, "0", opts.Metrics.BindAddress)
+	assert.Nil(t, opts.Cache.DefaultNamespaces, "watch stays cluster-wide")
+}
+
+func TestWatchIsNotFilteredOnGeneration(t *testing.T) {
+	assert.Empty(t, instanceWatchPredicates())
+}
+
+func TestStartDisabledStartsNothing(t *testing.T) {
+	called := false
+	restore := swapRun(func(context.Context, Config) error {
+		called = true
+		return nil
+	})
+	defer restore()
+
+	Start(context.Background(), Config{Enabled: false, CloudNamespace: "maas-core"})
+	time.Sleep(30 * time.Millisecond)
+	assert.False(t, called)
+}
+
+func TestStartEnabledRunsManager(t *testing.T) {
+	ran := make(chan Config, 1)
+	restore := swapRun(func(_ context.Context, cfg Config) error {
+		ran <- cfg
+		return nil
+	})
+	defer restore()
+
+	Start(context.Background(), Config{Enabled: true, CloudNamespace: "maas-core"})
+	select {
+	case cfg := <-ran:
+		assert.Equal(t, "maas-core", cfg.CloudNamespace)
+	case <-time.After(time.Second):
+		t.Fatal("enabled operator did not start the manager")
+	}
+}
+
+func TestManagerFailureDoesNotStopCaller(t *testing.T) {
+	restore := swapRun(func(context.Context, Config) error {
+		return errors.New("apiserver unavailable")
+	})
+	defer restore()
+
+	assert.NotPanics(t, func() {
+		Start(context.Background(), Config{Enabled: true, CloudNamespace: "maas-core"})
+	})
+	time.Sleep(30 * time.Millisecond)
+}
+
+func TestReconcileSkipsForeignClaimWithoutPatch(t *testing.T) {
+	ctx := context.Background()
+	scheme := Scheme()
+	kafka := &maasv1.KafkaInstance{
+		ObjectMeta: metav1.ObjectMeta{Name: "kafka-main", Namespace: "team-foo"},
+		Spec:       maasv1.KafkaInstanceSpec{OperatorNamespace: "other-maas"},
+	}
+	rabbit := &maasv1.RabbitInstance{
+		ObjectMeta: metav1.ObjectMeta{Name: "rabbit-main", Namespace: "team-foo"},
+		Spec:       maasv1.RabbitInstanceSpec{OperatorNamespace: "other-maas"},
+	}
+	base := fake.NewClientBuilder().WithScheme(scheme).WithObjects(kafka, rabbit).Build()
+	writing := &denyWriteClient{Client: base, t: t}
+
+	kafkaResult, err := (&KafkaReconciler{Client: writing, CloudNamespace: "maas-core"}).
+		Reconcile(ctx, ctrl.Request{NamespacedName: types.NamespacedName{Name: "kafka-main", Namespace: "team-foo"}})
+	require.NoError(t, err)
+	assert.Equal(t, ctrl.Result{}, kafkaResult)
+
+	rabbitResult, err := (&RabbitReconciler{Client: writing, CloudNamespace: "maas-core"}).
+		Reconcile(ctx, ctrl.Request{NamespacedName: types.NamespacedName{Name: "rabbit-main", Namespace: "team-foo"}})
+	require.NoError(t, err)
+	assert.Equal(t, ctrl.Result{}, rabbitResult)
+	assert.Zero(t, writing.writes)
+}
+
+func TestReconcileClaimedDoesNotWrite(t *testing.T) {
+	ctx := context.Background()
+	scheme := Scheme()
+	kafka := &maasv1.KafkaInstance{
+		ObjectMeta: metav1.ObjectMeta{Name: "kafka-main", Namespace: "kafka-infra"},
+		Spec:       maasv1.KafkaInstanceSpec{OperatorNamespace: "maas-core"},
+	}
+	base := fake.NewClientBuilder().WithScheme(scheme).WithObjects(kafka).Build()
+	writing := &denyWriteClient{Client: base, t: t}
+
+	result, err := (&KafkaReconciler{Client: writing, CloudNamespace: "maas-core"}).
+		Reconcile(ctx, ctrl.Request{NamespacedName: types.NamespacedName{Name: "kafka-main", Namespace: "kafka-infra"}})
+	require.NoError(t, err)
+	assert.Equal(t, ctrl.Result{}, result)
+	assert.Zero(t, writing.writes)
+}
+
+func TestOperatorEnabledEnvReachesRestLock(t *testing.T) {
+	t.Setenv("OPERATOR_ENABLED", "true")
+	configloader.InitWithSourcesArray(configloader.BasePropertySources(configloader.YamlPropertySourceParams{
+		ConfigFilePath: "../application.yaml",
+	}))
+	require.True(t, configloader.GetKoanf().Bool("operator.enabled"))
+
+	mockCtrl := gomock.NewController(t)
+	kafka := mock_instance.NewMockKafkaInstanceService(mockCtrl)
+	kafka.EXPECT().GetById(gomock.Any(), "kafka-main").Return(&model.KafkaInstance{
+		Id:                "kafka-main",
+		InstanceOwnership: model.InstanceOwnership{CRNamespace: "infra", CRName: "main"},
+	}, nil)
+
+	c := controller.NewInstanceController(kafka, nil, nil, controller.OperatorSettings{
+		Enabled: configloader.GetKoanf().Bool("operator.enabled"),
+	})
+	app := fiber.New(fiber.Config{ErrorHandler: controller.TmfErrorHandler})
+	app.Post("/instance", c.UpdateKafkaInstance)
+	body := `{"id": "kafka-main", "addresses": {"PLAINTEXT": ["kafka:9092"]}, "maasProtocol": "PLAINTEXT",
+		"credentials": {"admin": [{"type": "SCRAM", "username": "a", "password": "plain:a"}], "client": [{"type": "SCRAM", "username": "c", "password": "plain:c"}]}}`
+	resp, err := app.Test(httptest.NewRequest("POST", "/instance", strings.NewReader(body)))
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusConflict, resp.StatusCode)
+}
+
+func swapRun(next func(context.Context, Config) error) func() {
+	previous := runManager
+	runManager = next
+	return func() { runManager = previous }
+}
+
+type denyWriteClient struct {
+	client.Client
+	t      *testing.T
+	writes int
+}
+
+func (c *denyWriteClient) Update(context.Context, client.Object, ...client.UpdateOption) error {
+	c.writes++
+	c.t.Errorf("reconcile wrote the object")
+	return nil
+}
+
+func (c *denyWriteClient) Patch(context.Context, client.Object, client.Patch, ...client.PatchOption) error {
+	c.writes++
+	c.t.Errorf("reconcile patched the object")
+	return nil
+}
+
+func (c *denyWriteClient) Status() client.StatusWriter {
+	return denyStatus{c}
+}
+
+type denyStatus struct{ parent *denyWriteClient }
+
+func (s denyStatus) Create(context.Context, client.Object, client.Object, ...client.SubResourceCreateOption) error {
+	s.parent.writes++
+	s.parent.t.Errorf("reconcile created status")
+	return nil
+}
+
+func (s denyStatus) Update(context.Context, client.Object, ...client.SubResourceUpdateOption) error {
+	s.parent.writes++
+	s.parent.t.Errorf("reconcile updated status")
+	return nil
+}
+
+func (s denyStatus) Patch(context.Context, client.Object, client.Patch, ...client.SubResourcePatchOption) error {
+	s.parent.writes++
+	s.parent.t.Errorf("reconcile patched status")
+	return nil
+}
+
+func (s denyStatus) Apply(context.Context, runtime.ApplyConfiguration, ...client.SubResourceApplyOption) error {
+	s.parent.writes++
+	s.parent.t.Errorf("reconcile applied status")
+	return nil
+}

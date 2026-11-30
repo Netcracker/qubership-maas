@@ -48,7 +48,7 @@ render operator ClusterRole.
 ## Sample CRs
 
 Minimal shapes; field tables and CEL rules are in [operator_design.md](operator_design.md#crd-sketch).
-`controller-gen` writes the CRD YAML into `crds/` from the Go types.
+`controller-gen` writes the CRD YAML into `crds/` from the Go types in `maas/maas-service/operator/api/v1`.
 
 ```yaml
 apiVersion: maas.netcracker.com/v1

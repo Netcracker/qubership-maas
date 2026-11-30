@@ -29,6 +29,7 @@ import (
 	"github.com/netcracker/qubership-maas/keymanagement"
 	"github.com/netcracker/qubership-maas/monitoring"
 	"github.com/netcracker/qubership-maas/monitoring/discrepancy"
+	"github.com/netcracker/qubership-maas/operator"
 	"github.com/netcracker/qubership-maas/postdeploy"
 	"github.com/netcracker/qubership-maas/router"
 	"github.com/netcracker/qubership-maas/service/auth"
@@ -214,6 +215,11 @@ func main() {
 	} else {
 		log.InfoC(ctx, "Skip postdeploy actions due to dr mode in on")
 	}
+
+	operator.Start(ctx, operator.Config{
+		Enabled:        configloader.GetKoanf().Bool("operator.enabled"),
+		CloudNamespace: os.Getenv("CLOUD_NAMESPACE"),
+	})
 
 	serverBind := configloader.GetOrDefaultString("http.server.bind", ":8080")
 	log.InfoC(ctx, "Starting server on %v", serverBind)

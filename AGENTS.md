@@ -35,6 +35,7 @@ maas/
     server.go                # Entry point
     application.yaml         # Runtime config
     controller/              # HTTP handlers
+    operator/                # Broker-instance operator (CR types in operator/api/v1)
     service/                 # Business logic (kafka, rabbit, bg2, composite, …)
     dao/                     # Persistence
     model/                   # Domain models / DTOs
@@ -93,6 +94,8 @@ matching that module path locally.
 - Keep Go version in sync: `go.mod` (`go 1.26.5`) and `maas/Dockerfile` builder image.
 - After adding/updating Go deps: run `go mod tidy` and `go mod vendor` so CI and offline builds stay consistent.
 - Do not edit files under `maas/maas-service/vendor/` by hand.
+- Do not edit `crds/*.yaml` by hand. Change `maas/maas-service/operator/api/v1` and run `make manifests` in
+  `maas/maas-service`. CI fails when that command leaves a diff.
 - Conventional Commits are enforced on PRs (`.github/workflows/pr-conventional-commits.yaml`).
 - Product behavior docs live in `docs/` and `README.md` — update them when changing public API or operational behavior.
 

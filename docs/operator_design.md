@@ -669,8 +669,9 @@ Status: [Status](#status).
 
 #### CRD
 
-Generated from the Go CR types with `controller-gen` into `crds/` (tasks 4.2 and 4.3); not copied here.
-Zero wave installs those files before MaaS. The MaaS chart does not ship CRDs.
+Generated from the Go types in `maas/maas-service/operator/api/v1` by `make manifests`. The YAML is
+[crds/maas.netcracker.com_kafkainstances.yaml](../crds/maas.netcracker.com_kafkainstances.yaml).
+Do not edit that file by hand. Zero wave installs it before MaaS. The MaaS chart does not ship CRDs.
 
 ### RabbitInstance
 
@@ -736,8 +737,9 @@ Status: [Status](#status).
 
 #### CRD
 
-Generated from the Go CR types with `controller-gen` into `crds/` (tasks 4.2 and 4.3); not copied here.
-Zero wave installs those files before MaaS. The MaaS chart does not ship CRDs.
+Generated from the Go types in `maas/maas-service/operator/api/v1` by `make manifests`. The YAML is
+[crds/maas.netcracker.com_rabbitinstances.yaml](../crds/maas.netcracker.com_rabbitinstances.yaml).
+Do not edit that file by hand. Zero wave installs it before MaaS. The MaaS chart does not ship CRDs.
 
 ### Secrets
 
