@@ -93,12 +93,11 @@ func (mr *MockHelperMockRecorder) DeleteTopic(ctx, topic interface{}) *gomock.Ca
 }
 
 // DeleteTopics mocks base method.
-func (m *MockHelper) DeleteTopics(ctx context.Context, topics []*model.TopicRegistration) (map[*model.TopicRegistration]error, error) {
+func (m *MockHelper) DeleteTopics(ctx context.Context, topics []*model.TopicRegistration) error {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "DeleteTopics", ctx, topics)
-	ret0, _ := ret[0].(map[*model.TopicRegistration]error)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
+	ret0, _ := ret[0].(error)
+	return ret0
 }
 
 // DeleteTopics indicates an expected call of DeleteTopics.

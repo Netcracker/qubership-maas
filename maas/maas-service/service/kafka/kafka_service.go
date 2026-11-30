@@ -562,23 +562,12 @@ func (srv *KafkaServiceImpl) DeleteTopics(ctx context.Context, searchReq *model.
 	}
 	response := new(model.TopicDeletionResp)
 
-	var failures map[*model.TopicRegistration]error
 	if !searchReq.LeaveRealTopicIntact && len(topics) > 0 {
-		var clusterErr error
-		failures, clusterErr = srv.helper.DeleteTopics(ctx, topics)
-		if clusterErr != nil {
-			return nil, utils.LogError(log, ctx, "error deleting kafka topics on broker: %w", clusterErr)
+		if err = srv.helper.DeleteTopics(ctx, topics); err != nil {
+			return nil, utils.LogError(log, ctx, "error deleting kafka topics on broker: %w", err)
 		}
 	}
 	for _, topic := range topics {
-		if deleteErr, failed := failures[topic]; failed {
-			log.ErrorC(ctx, "Error deleting kafka topic %s: %v", topic, deleteErr)
-			response.FailedToDelete = append(response.FailedToDelete, model.TopicDeletionError{
-				Topic:   topic.ToResponseDto(),
-				Message: deleteErr.Error(),
-			})
-			continue
-		}
 		if err = srv.dao.DeleteTopicRegistration(ctx, topic, nil); err != nil {
 			log.ErrorC(ctx, "Error deleting kafka topic %s: %v", topic, err)
 			response.FailedToDelete = append(response.FailedToDelete, model.TopicDeletionError{

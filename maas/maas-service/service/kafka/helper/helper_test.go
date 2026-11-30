@@ -381,6 +381,10 @@ func TestDeleteTopic_TopicNotFound(t *testing.T) {
 			Return(sarama.ErrUnknownTopicOrPartition).
 			Times(1),
 		clusterAdmin.EXPECT().
+			DescribeTopics(gomock.Eq([]string{TestTopicName})).
+			Return([]*sarama.TopicMetadata{{Name: TestTopicName, Err: sarama.ErrUnknownTopicOrPartition}}, nil).
+			Times(1),
+		clusterAdmin.EXPECT().
 			Close().
 			Return(nil).
 			Times(1),
@@ -420,12 +424,11 @@ func TestDeleteTopics_Batch(t *testing.T) {
 			Times(1),
 	)
 
-	failures, err := helper.DeleteTopics(ctx, []*model.TopicRegistration{topic, &second})
+	err := helper.DeleteTopics(ctx, []*model.TopicRegistration{topic, &second})
 	assert.NoError(err)
-	assert.Nil(failures)
 }
 
-func TestDeleteTopics_AlreadyGoneSkipsDescribe(t *testing.T) {
+func TestDeleteTopics_AlreadyGone(t *testing.T) {
 	initTest(t)
 	second := *topic
 	second.Topic = TestTopicName + "-2"
@@ -443,14 +446,41 @@ func TestDeleteTopics_AlreadyGoneSkipsDescribe(t *testing.T) {
 			Return(sarama.ErrUnknownTopicOrPartition).
 			Times(1),
 		clusterAdmin.EXPECT().
+			DescribeTopics(gomock.Eq([]string{TestTopicName, second.Topic})).
+			Return([]*sarama.TopicMetadata{
+				{Name: TestTopicName, Err: sarama.ErrUnknownTopicOrPartition},
+				{Name: second.Topic, Err: sarama.ErrUnknownTopicOrPartition},
+			}, nil).
+			Times(1),
+		clusterAdmin.EXPECT().
 			Close().
 			Return(nil).
 			Times(1),
 	)
 
-	failures, err := helper.DeleteTopics(ctx, []*model.TopicRegistration{topic, &second})
+	err := helper.DeleteTopics(ctx, []*model.TopicRegistration{topic, &second})
 	assert.NoError(err)
-	assert.Nil(failures)
+}
+
+func TestDeleteTopics_WaitsUntilGone(t *testing.T) {
+	initTest(t)
+	helper.TopicDeletionTimeout = 3 * time.Second
+	gomock.InOrder(
+		saramaClient.EXPECT().
+			NewClusterAdmin(gomock.Eq([]string{TestKafkaAddr}), &VersionMatcher{Expected: sarama.V2_8_0_0.String()}).
+			Return(clusterAdmin, nil),
+		clusterAdmin.EXPECT().DeleteTopic(TestTopicName).Return(nil),
+		clusterAdmin.EXPECT().
+			DescribeTopics(gomock.Eq([]string{TestTopicName})).
+			Return([]*sarama.TopicMetadata{{Name: TestTopicName, Err: sarama.ErrNoError}}, nil),
+		clusterAdmin.EXPECT().
+			DescribeTopics(gomock.Eq([]string{TestTopicName})).
+			Return([]*sarama.TopicMetadata{{Name: TestTopicName, Err: sarama.ErrUnknownTopicOrPartition}}, nil),
+		clusterAdmin.EXPECT().Close().Return(nil),
+	)
+
+	err := helper.DeleteTopics(ctx, []*model.TopicRegistration{topic})
+	assert.NoError(err)
 }
 
 func TestDeleteTopics_SharedTimeout(t *testing.T) {
@@ -483,11 +513,10 @@ func TestDeleteTopics_SharedTimeout(t *testing.T) {
 			Times(1),
 	)
 
-	failures, err := helper.DeleteTopics(ctx, []*model.TopicRegistration{topic, &second})
-	assert.NoError(err)
-	assert.Len(failures, 2)
-	assert.ErrorContains(failures[topic], "topic deletion timed out")
-	assert.ErrorContains(failures[&second], "topic deletion timed out")
+	err := helper.DeleteTopics(ctx, []*model.TopicRegistration{topic, &second})
+	assert.ErrorContains(err, "topic deletion timed out")
+	assert.ErrorContains(err, TestTopicName)
+	assert.ErrorContains(err, second.Topic)
 }
 
 func TestDeleteTopic_ReportsFailure(t *testing.T) {
@@ -510,24 +539,22 @@ func TestDeleteTopic_ReportsFailure(t *testing.T) {
 
 func TestDeleteTopics_EmptyAndExternallyManaged(t *testing.T) {
 	initTest(t)
-	failures, err := helper.DeleteTopics(ctx, nil)
+	err := helper.DeleteTopics(ctx, nil)
 	assert.NoError(err)
-	assert.Nil(failures)
 
 	topic.ExternallyManaged = true
-	failures, err = helper.DeleteTopics(ctx, []*model.TopicRegistration{topic})
+	err = helper.DeleteTopics(ctx, []*model.TopicRegistration{topic})
 	assert.NoError(err)
-	assert.Nil(failures)
 }
 
 func TestDeleteTopicsOnInstance_Empty(t *testing.T) {
 	initTest(t)
-	failures, err := helper.deleteTopicsOnInstance(ctx, nil)
+	failed, err := helper.deleteTopicsOnInstance(ctx, nil, nil)
+	assert.Nil(failed)
 	assert.NoError(err)
-	assert.Nil(failures)
-	failures, err = helper.deleteTopicsOnInstance(ctx, []*model.TopicRegistration{})
+	failed, err = helper.deleteTopicsOnInstance(ctx, nil, []*model.TopicRegistration{})
+	assert.Nil(failed)
 	assert.NoError(err)
-	assert.Nil(failures)
 }
 
 func TestDeleteTopics_AdminConnectError(t *testing.T) {
@@ -536,10 +563,28 @@ func TestDeleteTopics_AdminConnectError(t *testing.T) {
 		NewClusterAdmin(gomock.Eq([]string{TestKafkaAddr}), &VersionMatcher{Expected: sarama.V2_8_0_0.String()}).
 		Return(nil, errors.New("connect"))
 
-	failures, err := helper.DeleteTopics(ctx, []*model.TopicRegistration{topic})
-	assert.Nil(failures)
+	err := helper.DeleteTopics(ctx, []*model.TopicRegistration{topic})
 	assert.ErrorContains(err, "kafka admin client for instance")
 	assert.ErrorContains(err, "connect")
+}
+
+func TestDeleteTopics_StopsOnFirstDeleteError(t *testing.T) {
+	initTest(t)
+	second := *topic
+	second.Topic = TestTopicName + "-2"
+	third := *topic
+	third.Topic = TestTopicName + "-3"
+	gomock.InOrder(
+		saramaClient.EXPECT().
+			NewClusterAdmin(gomock.Eq([]string{TestKafkaAddr}), &VersionMatcher{Expected: sarama.V2_8_0_0.String()}).
+			Return(clusterAdmin, nil),
+		clusterAdmin.EXPECT().DeleteTopic(TestTopicName).Return(nil),
+		clusterAdmin.EXPECT().DeleteTopic(second.Topic).Return(errors.New("boom")),
+		clusterAdmin.EXPECT().Close().Return(nil),
+	)
+
+	err := helper.DeleteTopics(ctx, []*model.TopicRegistration{topic, &second, &third})
+	assert.ErrorContains(err, "unexepcted error during topic deletion")
 }
 
 func TestDeleteTopics_DeleteErrorKinds(t *testing.T) {
@@ -550,21 +595,24 @@ func TestDeleteTopics_DeleteErrorKinds(t *testing.T) {
 	invalid.Topic = "invalid"
 	unexpected := *topic
 	unexpected.Topic = "unexpected"
-	gomock.InOrder(
-		saramaClient.EXPECT().
-			NewClusterAdmin(gomock.Eq([]string{TestKafkaAddr}), &VersionMatcher{Expected: sarama.V2_8_0_0.String()}).
-			Return(clusterAdmin, nil),
-		clusterAdmin.EXPECT().DeleteTopic("disabled").Return(sarama.ErrTopicDeletionDisabled),
-		clusterAdmin.EXPECT().DeleteTopic("invalid").Return(sarama.ErrInvalidRequest),
-		clusterAdmin.EXPECT().DeleteTopic("unexpected").Return(errors.New("boom")),
-		clusterAdmin.EXPECT().Close().Return(nil),
-	)
 
-	failures, err := helper.DeleteTopics(ctx, []*model.TopicRegistration{&disabled, &invalid, &unexpected})
-	assert.NoError(err)
-	assert.ErrorIs(failures[&disabled], ErrTopicDeletionDisabled)
-	assert.ErrorIs(failures[&invalid], ErrInvalidDeleteRequest)
-	assert.ErrorContains(failures[&unexpected], "unexepcted error during topic deletion")
+	saramaClient.EXPECT().
+		NewClusterAdmin(gomock.Eq([]string{TestKafkaAddr}), &VersionMatcher{Expected: sarama.V2_8_0_0.String()}).
+		Return(clusterAdmin, nil).
+		Times(3)
+	clusterAdmin.EXPECT().DeleteTopic("disabled").Return(sarama.ErrTopicDeletionDisabled)
+	clusterAdmin.EXPECT().DeleteTopic("invalid").Return(sarama.ErrInvalidRequest)
+	clusterAdmin.EXPECT().DeleteTopic("unexpected").Return(errors.New("boom"))
+	clusterAdmin.EXPECT().Close().Return(nil).Times(3)
+
+	err := helper.DeleteTopics(ctx, []*model.TopicRegistration{&disabled, &invalid})
+	assert.ErrorIs(err, ErrTopicDeletionDisabled)
+
+	err = helper.DeleteTopics(ctx, []*model.TopicRegistration{&invalid, &unexpected})
+	assert.ErrorIs(err, ErrInvalidDeleteRequest)
+
+	err = helper.DeleteTopics(ctx, []*model.TopicRegistration{&unexpected})
+	assert.ErrorContains(err, "unexepcted error during topic deletion")
 }
 
 func TestDeleteTopics_CloseAndDescribeErrors(t *testing.T) {
@@ -580,9 +628,8 @@ func TestDeleteTopics_CloseAndDescribeErrors(t *testing.T) {
 		clusterAdmin.EXPECT().Close().Return(errors.New("close")),
 	)
 
-	failures, err := helper.DeleteTopics(ctx, []*model.TopicRegistration{topic})
-	assert.NoError(err)
-	assert.ErrorContains(failures[topic], "describe")
+	err := helper.DeleteTopics(ctx, []*model.TopicRegistration{topic})
+	assert.ErrorContains(err, "describe")
 }
 
 func TestNewHelperImpl_DefaultDeletionTimeout(t *testing.T) {
