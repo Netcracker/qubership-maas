@@ -564,7 +564,11 @@ func (srv *KafkaServiceImpl) DeleteTopics(ctx context.Context, searchReq *model.
 
 	var failures map[*model.TopicRegistration]error
 	if !searchReq.LeaveRealTopicIntact && len(topics) > 0 {
-		failures = srv.helper.DeleteTopics(ctx, topics)
+		var clusterErr error
+		failures, clusterErr = srv.helper.DeleteTopics(ctx, topics)
+		if clusterErr != nil {
+			return nil, utils.LogError(log, ctx, "error deleting kafka topics on broker: %w", clusterErr)
+		}
 	}
 	for _, topic := range topics {
 		if deleteErr, failed := failures[topic]; failed {

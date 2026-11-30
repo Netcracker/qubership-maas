@@ -61,7 +61,7 @@ func CreateKafkaHelper(ctx context.Context) Helper {
 type Helper interface {
 	CreateTopic(ctx context.Context, topic *model.TopicRegistration) (*model.TopicRegistrationRespDto, error)
 	DeleteTopic(ctx context.Context, topic *model.TopicRegistration) error
-	DeleteTopics(ctx context.Context, topics []*model.TopicRegistration) map[*model.TopicRegistration]error
+	DeleteTopics(ctx context.Context, topics []*model.TopicRegistration) (map[*model.TopicRegistration]error, error)
 	UpdateTopicSettings(ctx context.Context, topic *model.TopicRegistrationRespDto) error
 	GetTopicSettings(ctx context.Context, topic *model.TopicRegistrationRespDto) error
 	GetExistingTopics(ctx context.Context, instance *model.KafkaInstance, topicNames []string) (map[string]bool, error)
@@ -169,7 +169,11 @@ func (helper *HelperImpl) CreateTopic(ctx context.Context, topic *model.TopicReg
 }
 
 func (helper *HelperImpl) DeleteTopic(ctx context.Context, topic *model.TopicRegistration) error {
-	if err, failed := helper.DeleteTopics(ctx, []*model.TopicRegistration{topic})[topic]; failed {
+	failures, clusterErr := helper.DeleteTopics(ctx, []*model.TopicRegistration{topic})
+	if clusterErr != nil {
+		return clusterErr
+	}
+	if err, failed := failures[topic]; failed {
 		return err
 	}
 	return nil
@@ -178,12 +182,14 @@ func (helper *HelperImpl) DeleteTopic(ctx context.Context, topic *model.TopicReg
 // DeleteTopics deletes topics on their Kafka instances. One admin client is used per instance.
 // A single topic is a list of one. Externally managed topics are skipped.
 // A topic already absent on the broker is success. The returned map contains only topics that
-// were not confirmed deleted.
-func (helper *HelperImpl) DeleteTopics(ctx context.Context, topics []*model.TopicRegistration) map[*model.TopicRegistration]error {
+// were not confirmed deleted. Cluster connectivity or client configuration errors are returned
+// as the second value with a nil map.
+func (helper *HelperImpl) DeleteTopics(ctx context.Context, topics []*model.TopicRegistration) (map[*model.TopicRegistration]error, error) {
 	if len(topics) == 0 {
-		return nil
+		return nil, nil
 	}
 	failures := map[*model.TopicRegistration]error{}
+	var clusterErr error
 	_ = measureTime(deleteMethodMetric, func() error {
 		grouped := make(map[string][]*model.TopicRegistration)
 		var instanceIDs []string
@@ -198,30 +204,35 @@ func (helper *HelperImpl) DeleteTopics(ctx context.Context, topics []*model.Topi
 			grouped[topic.Instance] = append(grouped[topic.Instance], topic)
 		}
 		for _, instanceID := range instanceIDs {
-			for topic, deleteErr := range helper.deleteTopicsOnInstance(ctx, grouped[instanceID]) {
+			instanceFailures, err := helper.deleteTopicsOnInstance(ctx, grouped[instanceID])
+			if err != nil {
+				clusterErr = err
+				return nil
+			}
+			for topic, deleteErr := range instanceFailures {
 				failures[topic] = deleteErr
 			}
 		}
 		return nil
 	})
-	if len(failures) == 0 {
-		return nil
+	if clusterErr != nil {
+		return nil, clusterErr
 	}
-	return failures
+	if len(failures) == 0 {
+		return nil, nil
+	}
+	return failures, nil
 }
 
-func (helper *HelperImpl) deleteTopicsOnInstance(ctx context.Context, topics []*model.TopicRegistration) map[*model.TopicRegistration]error {
+func (helper *HelperImpl) deleteTopicsOnInstance(ctx context.Context, topics []*model.TopicRegistration) (map[*model.TopicRegistration]error, error) {
 	if len(topics) == 0 {
-		return nil
+		return nil, nil
 	}
 	failures := map[*model.TopicRegistration]error{}
 	instance := topics[0].InstanceRef
 	admin, err := helper.createClusterAdmin(ctx, instance)
 	if err != nil {
-		for _, topic := range topics {
-			failures[topic] = err
-		}
-		return failures
+		return nil, fmt.Errorf("kafka admin client for instance %s: %w", instance.Id, err)
 	}
 	defer func() {
 		if err := admin.Close(); err != nil {
@@ -229,8 +240,8 @@ func (helper *HelperImpl) deleteTopicsOnInstance(ctx context.Context, topics []*
 		}
 	}()
 
-	var names []string
-	byName := make(map[string]*model.TopicRegistration, len(topics))
+	var topicNamesAwaitingDeletion []string
+	registrationByTopicName := make(map[string]*model.TopicRegistration, len(topics))
 	for _, topic := range topics {
 		log.InfoC(ctx, "Try delete topic: `%v'", topic.Topic)
 		if err := admin.DeleteTopic(topic.Topic); err != nil {
@@ -247,25 +258,28 @@ func (helper *HelperImpl) deleteTopicsOnInstance(ctx context.Context, topics []*
 			}
 			continue
 		}
-		names = append(names, topic.Topic)
-		byName[topic.Topic] = topic
+		topicNamesAwaitingDeletion = append(topicNamesAwaitingDeletion, topic.Topic)
+		registrationByTopicName[topic.Topic] = topic
 	}
-	if len(names) == 0 {
-		return failures
+	if len(topicNamesAwaitingDeletion) == 0 {
+		return failures, nil
 	}
 
 	if err := utils.Retry(ctx, helper.TopicDeletionTimeout, time.Second, func(ctx context.Context) error {
-		return topicsDeletionConfirmed(ctx, admin, names)
+		return topicsDeletionConfirmed(ctx, admin, topicNamesAwaitingDeletion)
 	}); err != nil {
-		for _, name := range names {
-			failures[byName[name]] = err
+		for _, topicName := range topicNamesAwaitingDeletion {
+			failures[registrationByTopicName[topicName]] = err
 		}
 	}
-	return failures
+	if len(failures) == 0 {
+		return nil, nil
+	}
+	return failures, nil
 }
 
-func topicsDeletionConfirmed(ctx context.Context, admin sarama.ClusterAdmin, names []string) error {
-	result, err := admin.DescribeTopics(names)
+func topicsDeletionConfirmed(ctx context.Context, admin sarama.ClusterAdmin, topicNamesAwaitingDeletion []string) error {
+	result, err := admin.DescribeTopics(topicNamesAwaitingDeletion)
 	if err != nil {
 		return err
 	}
@@ -276,16 +290,16 @@ func topicsDeletionConfirmed(ctx context.Context, admin sarama.ClusterAdmin, nam
 		}
 	}
 	var still []string
-	for _, name := range names {
-		if !gone[name] {
-			still = append(still, name)
+	for _, topicName := range topicNamesAwaitingDeletion {
+		if !gone[topicName] {
+			still = append(still, topicName)
 		}
 	}
 	if len(still) > 0 {
 		return fmt.Errorf("topic deletion timed out: %v", still)
 	}
-	for _, name := range names {
-		log.InfoC(ctx, "Kafka topic %s has been successfully deleted", name)
+	for _, topicName := range topicNamesAwaitingDeletion {
+		log.InfoC(ctx, "Kafka topic %s has been successfully deleted", topicName)
 	}
 	return nil
 }

@@ -420,7 +420,8 @@ func TestDeleteTopics_Batch(t *testing.T) {
 			Times(1),
 	)
 
-	failures := helper.DeleteTopics(ctx, []*model.TopicRegistration{topic, &second})
+	failures, err := helper.DeleteTopics(ctx, []*model.TopicRegistration{topic, &second})
+	assert.NoError(err)
 	assert.Nil(failures)
 }
 
@@ -447,7 +448,8 @@ func TestDeleteTopics_AlreadyGoneSkipsDescribe(t *testing.T) {
 			Times(1),
 	)
 
-	failures := helper.DeleteTopics(ctx, []*model.TopicRegistration{topic, &second})
+	failures, err := helper.DeleteTopics(ctx, []*model.TopicRegistration{topic, &second})
+	assert.NoError(err)
 	assert.Nil(failures)
 }
 
@@ -481,7 +483,8 @@ func TestDeleteTopics_SharedTimeout(t *testing.T) {
 			Times(1),
 	)
 
-	failures := helper.DeleteTopics(ctx, []*model.TopicRegistration{topic, &second})
+	failures, err := helper.DeleteTopics(ctx, []*model.TopicRegistration{topic, &second})
+	assert.NoError(err)
 	assert.Len(failures, 2)
 	assert.ErrorContains(failures[topic], "topic deletion timed out")
 	assert.ErrorContains(failures[&second], "topic deletion timed out")
@@ -507,16 +510,24 @@ func TestDeleteTopic_ReportsFailure(t *testing.T) {
 
 func TestDeleteTopics_EmptyAndExternallyManaged(t *testing.T) {
 	initTest(t)
-	assert.Nil(helper.DeleteTopics(ctx, nil))
+	failures, err := helper.DeleteTopics(ctx, nil)
+	assert.NoError(err)
+	assert.Nil(failures)
 
 	topic.ExternallyManaged = true
-	assert.Nil(helper.DeleteTopics(ctx, []*model.TopicRegistration{topic}))
+	failures, err = helper.DeleteTopics(ctx, []*model.TopicRegistration{topic})
+	assert.NoError(err)
+	assert.Nil(failures)
 }
 
 func TestDeleteTopicsOnInstance_Empty(t *testing.T) {
 	initTest(t)
-	assert.Nil(helper.deleteTopicsOnInstance(ctx, nil))
-	assert.Nil(helper.deleteTopicsOnInstance(ctx, []*model.TopicRegistration{}))
+	failures, err := helper.deleteTopicsOnInstance(ctx, nil)
+	assert.NoError(err)
+	assert.Nil(failures)
+	failures, err = helper.deleteTopicsOnInstance(ctx, []*model.TopicRegistration{})
+	assert.NoError(err)
+	assert.Nil(failures)
 }
 
 func TestDeleteTopics_AdminConnectError(t *testing.T) {
@@ -525,8 +536,10 @@ func TestDeleteTopics_AdminConnectError(t *testing.T) {
 		NewClusterAdmin(gomock.Eq([]string{TestKafkaAddr}), &VersionMatcher{Expected: sarama.V2_8_0_0.String()}).
 		Return(nil, errors.New("connect"))
 
-	failures := helper.DeleteTopics(ctx, []*model.TopicRegistration{topic})
-	assert.EqualError(failures[topic], "connect")
+	failures, err := helper.DeleteTopics(ctx, []*model.TopicRegistration{topic})
+	assert.Nil(failures)
+	assert.ErrorContains(err, "kafka admin client for instance")
+	assert.ErrorContains(err, "connect")
 }
 
 func TestDeleteTopics_DeleteErrorKinds(t *testing.T) {
@@ -547,7 +560,8 @@ func TestDeleteTopics_DeleteErrorKinds(t *testing.T) {
 		clusterAdmin.EXPECT().Close().Return(nil),
 	)
 
-	failures := helper.DeleteTopics(ctx, []*model.TopicRegistration{&disabled, &invalid, &unexpected})
+	failures, err := helper.DeleteTopics(ctx, []*model.TopicRegistration{&disabled, &invalid, &unexpected})
+	assert.NoError(err)
 	assert.ErrorIs(failures[&disabled], ErrTopicDeletionDisabled)
 	assert.ErrorIs(failures[&invalid], ErrInvalidDeleteRequest)
 	assert.ErrorContains(failures[&unexpected], "unexepcted error during topic deletion")
@@ -566,7 +580,8 @@ func TestDeleteTopics_CloseAndDescribeErrors(t *testing.T) {
 		clusterAdmin.EXPECT().Close().Return(errors.New("close")),
 	)
 
-	failures := helper.DeleteTopics(ctx, []*model.TopicRegistration{topic})
+	failures, err := helper.DeleteTopics(ctx, []*model.TopicRegistration{topic})
+	assert.NoError(err)
 	assert.ErrorContains(failures[topic], "describe")
 }
 
