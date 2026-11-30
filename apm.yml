@@ -13,3 +13,4 @@ scripts: {}
 devDependencies:
   apm:
     - ./agent-packages/troubleshoot-maas/
+    - ./agent-packages/validate-helm-chart/
