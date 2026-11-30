@@ -32,6 +32,17 @@ kubernetes:
   m2m:
     audience: maas
 
+# KafkaInstance / RabbitInstance operator. Env: OPERATOR_ENABLED, DEFAULT_KAFKA_INSTANCE, DEFAULT_RABBIT_INSTANCE.
+operator:
+  enabled: false
+
+# Broker namespace of the instance CR that becomes the default. Empty: first registered instance.
+default:
+  kafka:
+    instance: ""
+  rabbit:
+    instance: ""
+
 # DR mode defaults
 execution.mode: active
 

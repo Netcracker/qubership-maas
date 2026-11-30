@@ -162,8 +162,12 @@ func main() {
 	)
 
 	controllers := router.ApiControllers{
-		AccountController:               controller.NewAccountController(authService),
-		InstanceController:              controller.NewInstanceController(kafkaInstanceService, rabbitInstanceService, authService),
+		AccountController: controller.NewAccountController(authService),
+		InstanceController: controller.NewInstanceController(kafkaInstanceService, rabbitInstanceService, authService, controller.OperatorSettings{
+			Enabled:               configloader.GetKoanf().Bool("operator.enabled"),
+			DefaultKafkaInstance:  configloader.GetKoanf().String("default.kafka.instance"),
+			DefaultRabbitInstance: configloader.GetKoanf().String("default.rabbit.instance"),
+		}),
 		VHostController:                 controller.NewVHostController(rabbitService, authService),
 		ConfiguratorController:          controller.NewConfiguratorController(configService, authService),
 		GeneralController:               controller.NewGeneralController(cleanupService, authService, auditService),

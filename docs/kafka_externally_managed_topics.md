@@ -22,6 +22,10 @@ bin/kafka-topics.sh --create --bootstrap-server localhost:9092 --topic orders
 Register Kafka cluster in MaaS as Kafka instance by using api:
 [rest_api.md#register-kafka-instance](rest_api.md#register-kafka-instance)
 
+A `KafkaInstance` CR for this broker lives in its own namespace. The namespace name is not fixed. The
+`externallyManaged` property below stays until a separate topic kind replaces it; remove the property when that kind
+is introduced.
+
 Please note that the instance creation API describes a case in which both the admin and client roles are used. In the
 case of an external Kafka with read-only access, configure the admin credentials to be the same as the client
 credentials.
@@ -75,6 +79,9 @@ spec:
       name: orders
     instance: external-kafka
 ```
+
+`defaultInstance` and `instance` are PostgreSQL instance ids. If the broker is a `KafkaInstance` CR, use that CR's
+`status.alias` (see [instance designators](instance_designators.md)).
 
 and specify it as CMDB property `MAAS_CONFIG` on namespace level. It will be something like:
 

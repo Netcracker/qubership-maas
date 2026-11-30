@@ -2,10 +2,14 @@ package instance
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
+
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/netcracker/qubership-maas/dao"
+	"github.com/netcracker/qubership-maas/dao/schema"
 	"github.com/netcracker/qubership-maas/model"
 	"github.com/netcracker/qubership-maas/msg"
 	"github.com/netcracker/qubership-maas/service/bg2/domain"
@@ -20,6 +24,7 @@ type KafkaInstancesDao interface {
 	GetKafkaInstanceRegistrations(context.Context) (*[]model.KafkaInstance, error)
 	GetInstanceById(context.Context, string) (*model.KafkaInstance, error)
 	UpdateInstanceRegistration(context.Context, *model.KafkaInstance) (*model.KafkaInstance, error)
+	ClearOperatorOwnership(ctx context.Context, instanceId string) error
 	SetDefaultInstance(context.Context, *model.KafkaInstance) (*model.KafkaInstance, error)
 	GetDefaultInstance(context.Context) (*model.KafkaInstance, error)
 	RemoveInstanceRegistration(ctx context.Context, instanceId string) (*model.KafkaInstance, error)
@@ -50,7 +55,7 @@ func (k KafkaInstancesDaoImpl) InsertInstanceRegistration(ctx context.Context, i
 
 			if err := cnn.Create(instance).Error; err != nil {
 				if k.base.IsUniqIntegrityViolation(err) {
-					return utils.LogError(log, ctx, "constraint violation: Instance with id=%s already registered: %w", instance.GetId(), msg.BadRequest)
+					return k.uniqueViolationError(ctx, instance, err)
 				}
 				return err
 			}
@@ -116,10 +121,17 @@ func (k KafkaInstancesDaoImpl) UpdateInstanceRegistration(ctx context.Context, i
 						return utils.LogError(log, ctx, "cancel instance update operation, because it leads to unspecified default"+
 							" instance. Please change set `default' to true or set other instance registration as defaults: %w", msg.BadRequest)
 					}
+					// REST bodies cannot set ownership (json:"-"). An operator write sets CRNamespace.
+					if instance.CRNamespace == "" {
+						instance.InstanceOwnership = exising.InstanceOwnership
+					}
 				}
 			}
 
 			if err := cnn.Save(instance).Error; err != nil {
+				if k.base.IsUniqIntegrityViolation(err) {
+					return k.uniqueViolationError(ctx, instance, err)
+				}
 				return utils.LogError(log, ctx, "error update %v instance: %w", instance, err)
 			}
 
@@ -134,6 +146,28 @@ func (k KafkaInstancesDaoImpl) UpdateInstanceRegistration(ctx context.Context, i
 	})
 
 	return instance, err
+}
+
+func (k KafkaInstancesDaoImpl) ClearOperatorOwnership(ctx context.Context, instanceId string) error {
+	log.InfoC(ctx, "Clearing operator ownership of kafka instance %s", instanceId)
+	return k.base.UsingDb(ctx, func(cnn *gorm.DB) error {
+		return cnn.Model(&model.KafkaInstance{}).Where("id = ?", instanceId).Updates(map[string]any{
+			"cr_namespace": "",
+			"cr_name":      "",
+		}).Error
+	})
+}
+
+func (k KafkaInstancesDaoImpl) uniqueViolationError(ctx context.Context, instance *model.KafkaInstance, err error) error {
+	switch {
+	case strings.Contains(err.Error(), schema.KafkaAddressesUniqueConstraint):
+		addresses, _ := json.Marshal(instance.Addresses)
+		return utils.LogError(log, ctx, "constraint violation: addresses %s are already used by another kafka instance registration: %w", addresses, msg.Conflict)
+	case strings.Contains(err.Error(), schema.KafkaCrNamespaceUniqueIndex):
+		return utils.LogError(log, ctx, "constraint violation: cr_namespace `%s' is already claimed by another kafka instance: %w", instance.CRNamespace, msg.Conflict)
+	default:
+		return utils.LogError(log, ctx, "constraint violation: Instance with id=%s already registered: %w", instance.GetId(), msg.Conflict)
+	}
 }
 
 func (k KafkaInstancesDaoImpl) SetDefaultInstance(ctx context.Context, instance *model.KafkaInstance) (*model.KafkaInstance, error) {
