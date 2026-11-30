@@ -87,6 +87,11 @@ mvn -pl maas-integration-tests verify
 CI for Go runs via `.github/workflows/maas---build-on-push.yaml` with `go-module-dir: maas/maas-service`. Prefer
 matching that module path locally.
 
+## Helm chart checks
+
+When changing the Helm chart or its values profiles, or reproducing a failed
+Helm lint or Helm template check — apply the `validate-helm-chart` skill.
+
 ## Code style & conventions
 
 - Prefer small, focused changes; match existing package layout (`controller` / `service` / `dao` / `model`).

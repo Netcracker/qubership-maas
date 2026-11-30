@@ -1,5 +1,9 @@
 lockfile_version: '1'
-apm_version: 0.35.0
+apm_version: 0.39.1
+manifest_targets:
+- claude
+- copilot
+- cursor
 dependencies:
 - repo_url: _local/troubleshoot-maas
   name: troubleshoot-maas
@@ -27,6 +31,32 @@ dependencies:
   local_path: ./agent-packages/troubleshoot-maas/
   content_hash: sha256:fce18e6b60cc5991e1454de41d206b8830d8cb5efd16dd08ba4842570732d7d1
   is_dev: true
+- repo_url: _local/validate-helm-chart
+  name: validate-helm-chart
+  version: 1.0.0
+  package_type: apm_package
+  deployed_files:
+  - .agents/skills/validate-helm-chart
+  - .agents/skills/validate-helm-chart/SKILL.md
+  - .claude/rules/validate-helm-chart.md
+  - .claude/skills/validate-helm-chart
+  - .claude/skills/validate-helm-chart/SKILL.md
+  - .cursor/rules/validate-helm-chart.mdc
+  - .github/instructions/validate-helm-chart.instructions.md
+  deployed_file_hashes:
+    .agents/skills/validate-helm-chart/SKILL.md: sha256:798fa7d92f98da5ca59f1f5f4d42f760b2e735e6c8aab6452b438a361e60493b
+    .claude/rules/validate-helm-chart.md: sha256:541d0c01a648a16d9ce2740a4539646eb881cc971521498269c8e99996c8f061
+    .claude/skills/validate-helm-chart/SKILL.md: sha256:798fa7d92f98da5ca59f1f5f4d42f760b2e735e6c8aab6452b438a361e60493b
+    .cursor/rules/validate-helm-chart.mdc: sha256:482077ce3ca1340c6da9011b4874d2fcca40771ca44c96dd8c43e7dc4987a7be
+    .github/instructions/validate-helm-chart.instructions.md: sha256:6df21358e5c6b5280ffd3abd5e3df20df616b5cf31c240ca2eae4c75459608ba
+  source: local
+  local_path: ./agent-packages/validate-helm-chart/
+  content_hash: sha256:2416bf616058aab131013d16b6af18185b0a8a6c29be428672d32240d5cc781c
+  is_dev: true
+  package_targets:
+  - claude
+  - copilot
+  - cursor
 deployments:
 - kind: project-relative
   target: claude
@@ -37,6 +67,15 @@ deployments:
   - ./agent-packages/troubleshoot-maas/
   active_owner: ./agent-packages/troubleshoot-maas/
   content_hash: sha256:43841a8d69484d64045c0793ded99105c58ce03d8734ff6f521da3a04d676234
+- kind: project-relative
+  target: claude
+  value: .claude/rules/validate-helm-chart.md
+  runtime: null
+  scope: project
+  owners:
+  - ./agent-packages/validate-helm-chart/
+  active_owner: ./agent-packages/validate-helm-chart/
+  content_hash: sha256:541d0c01a648a16d9ce2740a4539646eb881cc971521498269c8e99996c8f061
 - kind: project-relative
   target: claude
   value: .claude/skills/troubleshoot-maas
@@ -64,6 +103,24 @@ deployments:
   - ./agent-packages/troubleshoot-maas/
   active_owner: ./agent-packages/troubleshoot-maas/
   content_hash: sha256:7f703282db4a9d0b258d69c1c94a6c2911bc87ec63de4c781f6ae1e511d1bef1
+- kind: project-relative
+  target: claude
+  value: .claude/skills/validate-helm-chart
+  runtime: null
+  scope: project
+  owners:
+  - ./agent-packages/validate-helm-chart/
+  active_owner: ./agent-packages/validate-helm-chart/
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/validate-helm-chart/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - ./agent-packages/validate-helm-chart/
+  active_owner: ./agent-packages/validate-helm-chart/
+  content_hash: sha256:798fa7d92f98da5ca59f1f5f4d42f760b2e735e6c8aab6452b438a361e60493b
 - kind: project-relative
   target: copilot
   value: .agents/skills/troubleshoot-maas
@@ -93,6 +150,24 @@ deployments:
   content_hash: sha256:7f703282db4a9d0b258d69c1c94a6c2911bc87ec63de4c781f6ae1e511d1bef1
 - kind: project-relative
   target: copilot
+  value: .agents/skills/validate-helm-chart
+  runtime: null
+  scope: project
+  owners:
+  - ./agent-packages/validate-helm-chart/
+  active_owner: ./agent-packages/validate-helm-chart/
+  content_hash: null
+- kind: project-relative
+  target: copilot
+  value: .agents/skills/validate-helm-chart/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - ./agent-packages/validate-helm-chart/
+  active_owner: ./agent-packages/validate-helm-chart/
+  content_hash: sha256:798fa7d92f98da5ca59f1f5f4d42f760b2e735e6c8aab6452b438a361e60493b
+- kind: project-relative
+  target: copilot
   value: .github/instructions/troubleshoot-maas.instructions.md
   runtime: null
   scope: project
@@ -100,6 +175,15 @@ deployments:
   - ./agent-packages/troubleshoot-maas/
   active_owner: ./agent-packages/troubleshoot-maas/
   content_hash: sha256:9832732172e95e39d974f36107c5f2ba00301707374f82cc4360454e715f9ed9
+- kind: project-relative
+  target: copilot
+  value: .github/instructions/validate-helm-chart.instructions.md
+  runtime: null
+  scope: project
+  owners:
+  - ./agent-packages/validate-helm-chart/
+  active_owner: ./agent-packages/validate-helm-chart/
+  content_hash: sha256:6df21358e5c6b5280ffd3abd5e3df20df616b5cf31c240ca2eae4c75459608ba
 - kind: project-relative
   target: cursor
   value: .cursor/rules/troubleshoot-maas.mdc
@@ -109,3 +193,12 @@ deployments:
   - ./agent-packages/troubleshoot-maas/
   active_owner: ./agent-packages/troubleshoot-maas/
   content_hash: sha256:d13a1e736a1b0c482b343cd44e87c5af9e179a8ae67dc6752029e73904d3e550
+- kind: project-relative
+  target: cursor
+  value: .cursor/rules/validate-helm-chart.mdc
+  runtime: null
+  scope: project
+  owners:
+  - ./agent-packages/validate-helm-chart/
+  active_owner: ./agent-packages/validate-helm-chart/
+  content_hash: sha256:482077ce3ca1340c6da9011b4874d2fcca40771ca44c96dd8c43e7dc4987a7be
