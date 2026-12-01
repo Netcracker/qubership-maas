@@ -279,7 +279,7 @@ func TestKafkaService_CleanupNamespace(t *testing.T) {
 			Times(1),
 		kafkaHelper.EXPECT().
 			DeleteTopics(eqCtx, []*model.TopicRegistration{topicReg}).
-			Return(nil, nil).
+			Return(nil).
 			Times(1),
 		mockDao.EXPECT().
 			DeleteTopicRegistration(eqCtx, topicReg, gomock.Any()).
@@ -342,17 +342,15 @@ func TestKafkaService_DeleteTopics_BrokerAndDbFailures(t *testing.T) {
 	kafkaInstanceServiceMock.EXPECT().GetById(eqCtx, "test_kafka").Return(instance, nil)
 	kafkaHelper.EXPECT().
 		DeleteTopics(eqCtx, []*model.TopicRegistration{failedTopic}).
-		Return(map[*model.TopicRegistration]error{failedTopic: errors.New("timed out")}, nil)
-	failed, err := service.DeleteTopics(ctx, &model.TopicSearchRequest{Namespace: "ns-fail"})
-	assertion.NoError(err)
-	assertion.Empty(failed.DeletedSuccessfully)
-	assertion.Equal("timed out", failed.FailedToDelete[0].Message)
+		Return(errors.New("timed out"))
+	_, err = service.DeleteTopics(ctx, &model.TopicSearchRequest{Namespace: "ns-fail"})
+	assertion.ErrorContains(err, "timed out")
 
 	mockDao.EXPECT().
 		FindTopicsBySearchRequest(eqCtx, &model.TopicSearchRequest{Namespace: "ns-db"}).
 		Return([]*model.TopicRegistration{dbTopic}, nil)
 	kafkaInstanceServiceMock.EXPECT().GetById(eqCtx, "test_kafka").Return(instance, nil)
-	kafkaHelper.EXPECT().DeleteTopics(eqCtx, []*model.TopicRegistration{dbTopic}).Return(nil, nil)
+	kafkaHelper.EXPECT().DeleteTopics(eqCtx, []*model.TopicRegistration{dbTopic}).Return(nil)
 	mockDao.EXPECT().DeleteTopicRegistration(eqCtx, dbTopic, nil).Return(errors.New("db"))
 	dbFailed, err := service.DeleteTopics(ctx, &model.TopicSearchRequest{Namespace: "ns-db"})
 	assertion.NoError(err)
@@ -371,7 +369,7 @@ func TestKafkaService_DeleteTopics_BrokerAndDbFailures(t *testing.T) {
 	kafkaInstanceServiceMock.EXPECT().GetById(eqCtx, "test_kafka").Return(instance, nil)
 	kafkaHelper.EXPECT().
 		DeleteTopics(eqCtx, []*model.TopicRegistration{failedTopic}).
-		Return(nil, errors.New("connect"))
+		Return(errors.New("connect"))
 	_, err = service.DeleteTopics(ctx, &model.TopicSearchRequest{Namespace: "ns-cluster"})
 	assertion.ErrorContains(err, "connect")
 }
@@ -3000,7 +2998,7 @@ func TestKafkaServiceImpl_Commit(t *testing.T) {
 			Times(1),
 		kafkaHelper.EXPECT().
 			DeleteTopics(gomock.Eq(ctx), gomock.Any()).
-			Return(nil, nil).
+			Return(nil).
 			Times(1),
 		dao.EXPECT().
 			DeleteTopicRegistration(gomock.Eq(ctx), gomock.Eq(&expectedFirstTopicReg), gomock.Any()),
