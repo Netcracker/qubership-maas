@@ -3,9 +3,11 @@ package operator
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/netcracker/qubership-core-lib-go/v3/logging"
 	maasv1 "github.com/netcracker/qubership-maas/operator/api/v1"
+	"github.com/netcracker/qubership-maas/service/instance"
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
@@ -21,6 +23,9 @@ type Config struct {
 	// CloudNamespace is CLOUD_NAMESPACE. The Lease is created there, and a CR is claimed
 	// only when spec.operatorNamespace equals it.
 	CloudNamespace string
+	Kafka          instance.KafkaInstanceService
+	Rabbit         instance.RabbitInstanceService
+	ResyncInterval time.Duration
 }
 
 // Scheme contains the instance CRDs and the built-in kinds the leader election client needs.
@@ -60,10 +65,22 @@ func run(ctx context.Context, cfg Config) error {
 	if err != nil {
 		return err
 	}
-	if err := (&KafkaReconciler{Client: mgr.GetClient(), CloudNamespace: cfg.CloudNamespace}).SetupWithManager(mgr); err != nil {
+	if err := (&KafkaReconciler{
+		Client:         mgr.GetClient(),
+		CloudNamespace: cfg.CloudNamespace,
+		Kafka:          cfg.Kafka,
+		ResyncInterval: cfg.ResyncInterval,
+		RateLimiter:    newBackoffLimiter(),
+	}).SetupWithManager(mgr); err != nil {
 		return err
 	}
-	if err := (&RabbitReconciler{Client: mgr.GetClient(), CloudNamespace: cfg.CloudNamespace}).SetupWithManager(mgr); err != nil {
+	if err := (&RabbitReconciler{
+		Client:         mgr.GetClient(),
+		CloudNamespace: cfg.CloudNamespace,
+		Rabbit:         cfg.Rabbit,
+		ResyncInterval: cfg.ResyncInterval,
+		RateLimiter:    newBackoffLimiter(),
+	}).SetupWithManager(mgr); err != nil {
 		return err
 	}
 	log.InfoC(ctx, "MaaS operator manager starting; only the %s leader watches", leaseName)

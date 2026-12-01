@@ -83,17 +83,17 @@ default false, so `main` stays releasable after every merge.
 
 ## 5. Reconcile: register and update
 
-- [ ] 5.1 Get Secrets on every reconcile (no Secret Watch); `SecretError` for missing Secret, missing or empty key, or
+- [x] 5.1 Get Secrets on every reconcile (no Secret Watch); `SecretError` for missing Secret, missing or empty key, or
       forbidden; message names Secret and key, never the value
-- [ ] 5.2 Spec: requirement for credential Secrets (fixed Secret.data keys: Kafka SASL `username`/`password`, mTLS
+- [x] 5.2 Spec: requirement for credential Secrets (fixed Secret.data keys: Kafka SASL `username`/`password`, mTLS
       also `clientKey`/`clientCert`, CA `ca.crt`, Rabbit `username`/`password`; value formats; any Secret type; Secret
       deleted after a good register keeps the PG row)
-- [ ] 5.3 Mapper CR + Secrets → `model.KafkaInstance` / `RabbitInstance` (`Default: false`; `MaasProtocol` =
+- [x] 5.3 Mapper CR + Secrets → `model.KafkaInstance` / `RabbitInstance` (`Default: false`; `MaasProtocol` =
       `address.protocol`; auth type derived per the table in `docs/operator_design.md`; one-entry `admin` / `client`
       lists, or nil when neither needs a Secret; `plain:` password prefix; Rabbit Secret `username` copied to REST
       `User`; `spec.address` → one-key MaaS `addresses` map). Unit test: the topic response of a CR-managed instance
       has the same shape as for a REST-registered one (client library compatibility)
-- [ ] 5.4 Name/id rules from design.md. Identity is `metadata.namespace` (`cr_namespace`, new PG id); do not use
+- [x] 5.4 Name/id rules from design.md. Identity is `metadata.namespace` (`cr_namespace`, new PG id); do not use
       `metadata.name` as a join key. Claimed-namespace first: row with this `cr_namespace` and this CR name → Update
       (including URL change). Other CR name in that namespace → `DuplicateNamespace`. Else find the row by Kafka host
       set
@@ -101,7 +101,7 @@ default false, so `main` stays releasable after every merge.
       CR-owned → `InvalidSpec`. Else adopt: keep id, set `cr_namespace` (and `cr_name`). Do not compare host DNS to the
       CR namespace. Never rename an id. Empty `cr_namespace` is not a match. `MAAS_*_INSTANCE_BODY` stays and registers
       first; adopt of that row keeps its id (designators keep using it via `status.alias`).
-- [ ] 5.5 Register or Update through InstanceService chosen by URL / host set; `HealthCheckFailed` keeps a previous
+- [x] 5.5 Register or Update through InstanceService chosen by URL / host set; `HealthCheckFailed` keeps a previous
       good row;
       unique violation → `InvalidSpec`, except the `cr_namespace` index (a race past the 5.4 check) →
       `DuplicateNamespace`. The DAOs return duplicate id / Rabbit URL / Kafka addresses as `msg.Conflict`
@@ -109,13 +109,13 @@ default false, so `main` stays releasable after every merge.
       distinct
       from `HealthCheckFailed` if InstanceService adds other conflicts. Recheck the accepted REST lock race in design.md
       Risks once the operator write path exists
-- [ ] 5.6 Update when `resourceVersion` differs from `status.secretRevisions`; skip apply when `Ready` and spec, Secrets
+- [x] 5.6 Update when `resourceVersion` differs from `status.secretRevisions`; skip apply when `Ready` and spec, Secrets
       and refresh annotation are unchanged
-- [ ] 5.7 Status `Ready` + `Stalled`, `observedGeneration`, `lastRequestId`, reasons from the broker-instances spec
-- [ ] 5.8 Backoff (error 1s→5m with jitter) and 10m resync
-- [ ] 5.9 Unit tests: SecretError, HealthCheckFailed, DuplicateInstanceName, DuplicateNamespace, InvalidSpec, adopt,
+- [x] 5.7 Status `Ready` + `Stalled`, `observedGeneration`, `lastRequestId`, reasons from the broker-instances spec
+- [x] 5.8 Backoff (error 1s→5m with jitter) and 10m resync
+- [x] 5.9 Unit tests: SecretError, HealthCheckFailed, DuplicateInstanceName, DuplicateNamespace, InvalidSpec, adopt,
       rotation, skip apply, same-owner URL change
-- [ ] 5.10 `status.alias` is the bound PostgreSQL instance id (designators, topic/vhost `instanceId`, manager REST);
+- [x] 5.10 `status.alias` is the bound PostgreSQL instance id (designators, topic/vhost `instanceId`, manager REST);
       printer column `ALIAS`; empty until first bind; docs and unit tests for Register, adopt, skip-apply, first
       SecretError
 

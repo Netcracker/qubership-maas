@@ -60,7 +60,7 @@ spec:
   operatorNamespace: maas
   address:
     protocol: SASL_SSL
-    saslMechanism: SCRAM-SHA-512
+    saslMechanism: SCRAM
     bootstrapServers:
       - kafka.kafka-infra.svc.cluster.local:9093
     caCertSecretRef:
@@ -87,6 +87,39 @@ spec:
   credentialsSecretRef:
     name: rabbit-admin
 ```
+
+## Authentication
+
+The custom resource does not set the MaaS auth type. The operator derives it from `spec.address.protocol`,
+`spec.address.saslMechanism`, and the credential `clientCert`. Admin and client share one address. MaaS stores the
+password as `plain:` plus the Secret value.
+
+Secret data keys are fixed. The CR names the Secret:
+
+| Secret | Keys |
+| --- | --- |
+| `spec.address.caCertSecretRef` | `ca.crt` |
+| Kafka `credentialsSecretRef` when SASL is set | `username`, `password` |
+| Kafka `credentialsSecretRef` when `clientCert` is true | also `clientKey`, `clientCert` |
+| Rabbit `spec.credentialsSecretRef` | `username`, `password` (`username` is the REST user) |
+
+`saslMechanism` is `PLAIN` or `SCRAM` (SCRAM-SHA-512). It is required for `SASL_PLAINTEXT` and `SASL_SSL`, and forbidden
+for `PLAINTEXT` and `SSL`. `caCertSecretRef` is required for `SSL` and `SASL_SSL`. `credentialsSecretRef` is required
+when `saslMechanism` is set or `clientCert` is true, and forbidden otherwise. `clientCert` is only valid with `SSL` or
+`SASL_SSL`.
+
+| `address.protocol` | `saslMechanism` | `clientCert` | MaaS auth type |
+| --- | --- | --- | --- |
+| `PLAINTEXT` | — | — | no credential |
+| `SASL_PLAINTEXT` | `PLAIN` / `SCRAM` | — | `plain` / `SCRAM` |
+| `SSL` | — | `false` / `true` | no credential / `sslCert` |
+| `SASL_SSL` | `PLAIN` | `false` / `true` | `plain` / `sslCert+plain` |
+| `SASL_SSL` | `SCRAM` | `false` / `true` | `SCRAM` / `sslCert+SCRAM` |
+
+CEL rejects `SASL_SSL` + `PLAIN` without `clientCert`. Use `clientCert: true` (`sslCert+plain`) or `saslMechanism: SCRAM`.
+`SASL_PLAINTEXT` + `PLAIN` is accepted; existing client libraries cannot connect to it until they are updated. The
+nine-row matrix and the library priority list are in
+[operator_design.md](operator_design.md#client-library-compatibility).
 
 ## Status and troubleshooting
 

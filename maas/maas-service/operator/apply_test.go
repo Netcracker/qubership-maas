@@ -1,0 +1,266 @@
+package operator
+
+import (
+	"context"
+	"fmt"
+	"testing"
+	"time"
+
+	"github.com/golang/mock/gomock"
+	"github.com/netcracker/qubership-maas/model"
+	"github.com/netcracker/qubership-maas/msg"
+	maasv1 "github.com/netcracker/qubership-maas/operator/api/v1"
+	mock_instance "github.com/netcracker/qubership-maas/service/instance/mock"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+)
+
+func TestApplyRegistersAndSetsAlias(t *testing.T) {
+	ctx := context.Background()
+	cr := plaintextKafka("kafka-main", "kafka-infra")
+	cl := instanceClient(cr)
+	svc := mock_instance.NewMockKafkaInstanceService(gomock.NewController(t))
+	svc.EXPECT().GetKafkaInstances(gomock.Any()).Return(&[]model.KafkaInstance{}, nil)
+	svc.EXPECT().Register(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, inst *model.KafkaInstance) (*model.KafkaInstance, error) {
+		assert.Equal(t, "kafka-infra", inst.Id)
+		assert.False(t, inst.Default)
+		assert.Equal(t, "kafka-infra", inst.CRNamespace)
+		assert.Equal(t, "kafka-main", inst.CRName)
+		return inst, nil
+	})
+
+	result, err := (&KafkaReconciler{Client: cl, CloudNamespace: "maas", Kafka: svc, ResyncInterval: time.Minute}).
+		Reconcile(ctx, request("kafka-infra", "kafka-main"))
+	require.NoError(t, err)
+	assert.Equal(t, time.Minute, result.RequeueAfter)
+
+	stored := &maasv1.KafkaInstance{}
+	require.NoError(t, cl.Get(ctx, types.NamespacedName{Namespace: "kafka-infra", Name: "kafka-main"}, stored))
+	assert.Equal(t, "kafka-infra", stored.Status.Alias)
+	assert.Equal(t, phaseSucceeded, stored.Status.Phase)
+	assert.NotEmpty(t, stored.Status.LastRequestId)
+	ready := meta.FindStatusCondition(stored.Status.Conditions, conditionReady)
+	require.NotNil(t, ready)
+	assert.Equal(t, reasonRegistered, ready.Reason)
+	stalled := meta.FindStatusCondition(stored.Status.Conditions, conditionStalled)
+	require.NotNil(t, stalled)
+	assert.Equal(t, metav1.ConditionFalse, stalled.Status)
+}
+
+func TestApplySecretErrorKeepsAliasEmpty(t *testing.T) {
+	ctx := context.Background()
+	cr := saslKafka("kafka-main", "kafka-infra")
+	cl := instanceClient(cr, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "creds", Namespace: "kafka-infra"}, Data: map[string][]byte{secretKeyUsername: []byte("app")}})
+	svc := mock_instance.NewMockKafkaInstanceService(gomock.NewController(t))
+
+	_, err := (&KafkaReconciler{Client: cl, CloudNamespace: "maas", Kafka: svc}).
+		Reconcile(ctx, request("kafka-infra", "kafka-main"))
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), "app")
+	assert.Contains(t, err.Error(), secretKeyPassword)
+
+	stored := &maasv1.KafkaInstance{}
+	require.NoError(t, cl.Get(ctx, types.NamespacedName{Namespace: "kafka-infra", Name: "kafka-main"}, stored))
+	assert.Empty(t, stored.Status.Alias)
+	assert.Equal(t, reasonSecretError, meta.FindStatusCondition(stored.Status.Conditions, conditionReady).Reason)
+	assert.Equal(t, metav1.ConditionFalse, meta.FindStatusCondition(stored.Status.Conditions, conditionStalled).Status)
+	assert.Equal(t, phaseBackingOff, stored.Status.Phase)
+}
+
+func TestApplyHealthCheckFailedDoesNotDropAPreviousRow(t *testing.T) {
+	ctx := context.Background()
+	cr := plaintextKafka("kafka-main", "kafka-infra")
+	cl := instanceClient(cr)
+	svc := mock_instance.NewMockKafkaInstanceService(gomock.NewController(t))
+	svc.EXPECT().GetKafkaInstances(gomock.Any()).Return(&[]model.KafkaInstance{{
+		Id: "kafka-infra", CRNamespace: "kafka-infra", CRName: "kafka-main",
+		Addresses: map[model.KafkaProtocol][]string{model.Plaintext: {"kafka:9092"}},
+	}}, nil)
+	svc.EXPECT().Update(gomock.Any(), gomock.Any()).Return(nil, fmt.Errorf("unable to check health of instance: password=plain:hidden: %w", msg.BadRequest))
+
+	_, err := (&KafkaReconciler{Client: cl, CloudNamespace: "maas", Kafka: svc}).Reconcile(ctx, request("kafka-infra", "kafka-main"))
+	require.Error(t, err)
+	assert.Equal(t, "health check failed", err.Error())
+	assert.NotContains(t, err.Error(), "hidden")
+
+	stored := &maasv1.KafkaInstance{}
+	require.NoError(t, cl.Get(ctx, types.NamespacedName{Namespace: "kafka-infra", Name: "kafka-main"}, stored))
+	assert.Equal(t, reasonHealthCheckFailed, meta.FindStatusCondition(stored.Status.Conditions, conditionReady).Reason)
+	assert.Equal(t, metav1.ConditionFalse, meta.FindStatusCondition(stored.Status.Conditions, conditionStalled).Status)
+}
+
+func TestApplyDuplicateNamespaceDoesNotWrite(t *testing.T) {
+	ctx := context.Background()
+	cr := plaintextKafka("other", "kafka-infra")
+	cl := instanceClient(cr)
+	svc := mock_instance.NewMockKafkaInstanceService(gomock.NewController(t))
+	svc.EXPECT().GetKafkaInstances(gomock.Any()).Return(&[]model.KafkaInstance{{
+		Id: "kept", CRNamespace: "kafka-infra", CRName: "main",
+	}}, nil)
+
+	result, err := (&KafkaReconciler{Client: cl, CloudNamespace: "maas", Kafka: svc, ResyncInterval: time.Minute}).
+		Reconcile(ctx, request("kafka-infra", "other"))
+	require.NoError(t, err)
+	assert.Zero(t, result.RequeueAfter)
+
+	stored := &maasv1.KafkaInstance{}
+	require.NoError(t, cl.Get(ctx, types.NamespacedName{Namespace: "kafka-infra", Name: "other"}, stored))
+	assert.Empty(t, stored.Status.Alias)
+	ready := meta.FindStatusCondition(stored.Status.Conditions, conditionReady)
+	assert.Equal(t, reasonDuplicateNamespace, ready.Reason)
+	assert.Contains(t, ready.Message, "main")
+	assert.Equal(t, metav1.ConditionTrue, meta.FindStatusCondition(stored.Status.Conditions, conditionStalled).Status)
+}
+
+func TestApplyAdoptsUnmanagedRow(t *testing.T) {
+	ctx := context.Background()
+	cr := plaintextKafka("team-foo", "team-foo")
+	cr.Spec.Address.BootstrapServers = []string{"kafka.prod.example.com:9093"}
+	cl := instanceClient(cr)
+	svc := mock_instance.NewMockKafkaInstanceService(gomock.NewController(t))
+	svc.EXPECT().GetKafkaInstances(gomock.Any()).Return(&[]model.KafkaInstance{{
+		Id:        "customer-external-kafka",
+		Addresses: map[model.KafkaProtocol][]string{model.Plaintext: {"kafka.prod.example.com:9093"}},
+	}}, nil)
+	svc.EXPECT().Update(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, inst *model.KafkaInstance) (*model.KafkaInstance, error) {
+		assert.Equal(t, "customer-external-kafka", inst.Id)
+		assert.Equal(t, "team-foo", inst.CRNamespace)
+		return inst, nil
+	})
+
+	_, err := (&KafkaReconciler{Client: cl, CloudNamespace: "maas", Kafka: svc, ResyncInterval: time.Minute}).
+		Reconcile(ctx, request("team-foo", "team-foo"))
+	require.NoError(t, err)
+	stored := &maasv1.KafkaInstance{}
+	require.NoError(t, cl.Get(ctx, types.NamespacedName{Namespace: "team-foo", Name: "team-foo"}, stored))
+	assert.Equal(t, "customer-external-kafka", stored.Status.Alias)
+}
+
+func TestApplySkipThenRefreshThenRotation(t *testing.T) {
+	ctx := context.Background()
+	cr := saslKafka("kafka-main", "kafka-infra")
+	secret := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: "creds", Namespace: "kafka-infra"},
+		Data:       map[string][]byte{secretKeyUsername: []byte("app"), secretKeyPassword: []byte("one")},
+	}
+	cl := instanceClient(cr, secret)
+	svc := mock_instance.NewMockKafkaInstanceService(gomock.NewController(t))
+	var instances []model.KafkaInstance
+	svc.EXPECT().GetKafkaInstances(gomock.Any()).DoAndReturn(func(context.Context) (*[]model.KafkaInstance, error) {
+		copied := append([]model.KafkaInstance(nil), instances...)
+		return &copied, nil
+	}).AnyTimes()
+	svc.EXPECT().Register(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, inst *model.KafkaInstance) (*model.KafkaInstance, error) {
+		assert.Equal(t, "plain:one", inst.Credentials[model.Client][0].Password)
+		instances = []model.KafkaInstance{*inst}
+		return inst, nil
+	})
+	updated := 0
+	svc.EXPECT().Update(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, inst *model.KafkaInstance) (*model.KafkaInstance, error) {
+		updated++
+		instances = []model.KafkaInstance{*inst}
+		return inst, nil
+	}).AnyTimes()
+
+	reconciler := &KafkaReconciler{Client: cl, CloudNamespace: "maas", Kafka: svc, ResyncInterval: time.Minute}
+	_, err := reconciler.Reconcile(ctx, request("kafka-infra", "kafka-main"))
+	require.NoError(t, err)
+	_, err = reconciler.Reconcile(ctx, request("kafka-infra", "kafka-main"))
+	require.NoError(t, err)
+	assert.Zero(t, updated, "unchanged Ready instance skips apply")
+
+	stored := &maasv1.KafkaInstance{}
+	require.NoError(t, cl.Get(ctx, types.NamespacedName{Namespace: "kafka-infra", Name: "kafka-main"}, stored))
+	if stored.Annotations == nil {
+		stored.Annotations = map[string]string{}
+	}
+	stored.Annotations[refreshAnnotation] = "now"
+	require.NoError(t, cl.Update(ctx, stored))
+	_, err = reconciler.Reconcile(ctx, request("kafka-infra", "kafka-main"))
+	require.NoError(t, err)
+	assert.Equal(t, 1, updated)
+
+	require.NoError(t, cl.Get(ctx, types.NamespacedName{Namespace: "kafka-infra", Name: "creds"}, secret))
+	secret.Data[secretKeyPassword] = []byte("two")
+	require.NoError(t, cl.Update(ctx, secret))
+	_, err = reconciler.Reconcile(ctx, request("kafka-infra", "kafka-main"))
+	require.NoError(t, err)
+	assert.Equal(t, 2, updated)
+	assert.Equal(t, "plain:two", instances[0].Credentials[model.Client][0].Password)
+}
+
+func TestApplyConflictMapsToInvalidSpec(t *testing.T) {
+	decision := failureDecision(fmt.Errorf("constraint violation: addresses already used: %w", msg.Conflict))
+	assert.Equal(t, reasonInvalidSpec, decision.reason)
+	assert.False(t, decision.transient)
+
+	namespaceRace := failureDecision(fmt.Errorf("constraint violation: cr_namespace `infra' is already claimed: %w", msg.Conflict))
+	assert.Equal(t, reasonDuplicateNamespace, namespaceRace.reason)
+
+	idRace := failureDecision(fmt.Errorf("constraint violation: Instance with id=kafka-infra already registered: %w", msg.Conflict))
+	assert.Equal(t, reasonDuplicateInstanceName, idRace.reason)
+}
+
+func TestBackoffDoublesAndCaps(t *testing.T) {
+	limiter := newBackoffLimiter()
+	item := ctrl.Request{}
+	first := limiter.When(item)
+	assert.GreaterOrEqual(t, first, time.Second)
+	assert.LessOrEqual(t, first, time.Second+100*time.Millisecond)
+	second := limiter.When(item)
+	assert.GreaterOrEqual(t, second, 2*time.Second)
+	assert.LessOrEqual(t, second, 2*time.Second+200*time.Millisecond)
+	for range 10 {
+		limiter.When(item)
+	}
+	assert.Equal(t, 5*time.Minute, limiter.When(item))
+}
+
+func TestDurationSettingRejectsGarbage(t *testing.T) {
+	assert.Equal(t, 10*time.Minute, DurationSetting("", 10*time.Minute))
+	assert.Equal(t, 10*time.Minute, DurationSetting("nope", 10*time.Minute))
+	assert.Equal(t, 10*time.Minute, DurationSetting("0s", 10*time.Minute))
+	assert.Equal(t, 2*time.Minute, DurationSetting("2m", 10*time.Minute))
+}
+
+func plaintextKafka(name, namespace string) *maasv1.KafkaInstance {
+	return &maasv1.KafkaInstance{
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace},
+		Spec: maasv1.KafkaInstanceSpec{
+			OperatorNamespace: "maas",
+			Address:           maasv1.KafkaAddress{Protocol: "PLAINTEXT", BootstrapServers: []string{"kafka:9092"}},
+		},
+	}
+}
+
+func saslKafka(name, namespace string) *maasv1.KafkaInstance {
+	ref := &maasv1.SecretNameRef{Name: "creds"}
+	return &maasv1.KafkaInstance{
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace},
+		Spec: maasv1.KafkaInstanceSpec{
+			OperatorNamespace: "maas",
+			Address:           maasv1.KafkaAddress{Protocol: "SASL_PLAINTEXT", SaslMechanism: "PLAIN", BootstrapServers: []string{"kafka:9092"}},
+			Credentials: maasv1.KafkaCredentials{
+				Admin:  maasv1.KafkaCredential{CredentialsSecretRef: ref},
+				Client: maasv1.KafkaCredential{CredentialsSecretRef: ref},
+			},
+		},
+	}
+}
+
+func instanceClient(objects ...client.Object) client.Client {
+	return fake.NewClientBuilder().WithScheme(Scheme()).
+		WithStatusSubresource(&maasv1.KafkaInstance{}, &maasv1.RabbitInstance{}).
+		WithObjects(objects...).Build()
+}
+
+func request(namespace, name string) ctrl.Request {
+	return ctrl.Request{NamespacedName: types.NamespacedName{Namespace: namespace, Name: name}}
+}

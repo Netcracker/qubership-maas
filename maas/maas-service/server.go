@@ -216,9 +216,13 @@ func main() {
 		log.InfoC(ctx, "Skip postdeploy actions due to dr mode in on")
 	}
 
+	koanf := configloader.GetKoanf()
 	operator.Start(ctx, operator.Config{
-		Enabled:        configloader.GetKoanf().Bool("operator.enabled"),
+		Enabled:        koanf.Bool("operator.enabled"),
 		CloudNamespace: os.Getenv("CLOUD_NAMESPACE"),
+		Kafka:          kafkaInstanceService,
+		Rabbit:         rabbitInstanceService,
+		ResyncInterval: operator.DurationSetting(koanf.String("maas.instance.resync.interval"), 10*time.Minute),
 	})
 
 	serverBind := configloader.GetOrDefaultString("http.server.bind", ":8080")

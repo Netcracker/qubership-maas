@@ -246,8 +246,7 @@ and not a resync.
 **Backoff:**
 
 1. **Error → exponential workqueue.** `SecretError`, `HealthCheckFailed`, apiserver/network. Base `1s`, doubles, cap
-   `5m`, 10% jitter. Reset on success. `MAAS_RECONCILE_BACKOFF_BASE` / `MAAS_RECONCILE_BACKOFF_MAX` (defaults `1s` /
-   `5m`).
+   `5m`, 10% jitter. Reset on success. The schedule is fixed.
 2. **`RequeueAfter`, no error → limiter skipped.** Resync 10m. `Stalled=True` (`InvalidSpec`,
    `DuplicateInstanceName`, `DuplicateNamespace`): `Result{}`, wait for the next CR change (spec or refresh
    annotation).

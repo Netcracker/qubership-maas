@@ -2,10 +2,14 @@ package operator
 
 import (
 	"context"
+	"time"
 
 	maasv1 "github.com/netcracker/qubership-maas/operator/api/v1"
+	"github.com/netcracker/qubership-maas/service/instance"
+	"k8s.io/client-go/util/workqueue"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/controller"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 )
 
@@ -15,10 +19,13 @@ func instanceWatchPredicates() []predicate.Predicate {
 	return nil
 }
 
-// KafkaReconciler watches KafkaInstance cluster-wide. Section 4 claims and does not write to MaaS.
+// KafkaReconciler watches KafkaInstance cluster-wide and registers or updates the PostgreSQL row.
 type KafkaReconciler struct {
 	client.Client
 	CloudNamespace string
+	Kafka          instance.KafkaInstanceService
+	ResyncInterval time.Duration
+	RateLimiter    workqueue.TypedRateLimiter[ctrl.Request]
 }
 
 func (r *KafkaReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
@@ -31,19 +38,21 @@ func (r *KafkaReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 			req.Namespace, req.Name, instance.Spec.OperatorNamespace, r.CloudNamespace)
 		return ctrl.Result{}, nil
 	}
-	log.InfoC(ctx, "claimed KafkaInstance %s/%s; apply is not implemented in this section", req.Namespace, req.Name)
-	return ctrl.Result{}, nil
+	return r.apply(ctx, &instance)
 }
 
 // SetupWithManager watches every namespace. No generation predicate, so a refresh annotation enqueues a reconcile.
 func (r *KafkaReconciler) SetupWithManager(mgr ctrl.Manager) error {
-	return completeInstanceWatch(mgr, &maasv1.KafkaInstance{}, r)
+	return completeInstanceWatch(mgr, &maasv1.KafkaInstance{}, r, r.RateLimiter)
 }
 
-// RabbitReconciler watches RabbitInstance cluster-wide. Section 4 claims and does not write to MaaS.
+// RabbitReconciler watches RabbitInstance cluster-wide and registers or updates the PostgreSQL row.
 type RabbitReconciler struct {
 	client.Client
 	CloudNamespace string
+	Rabbit         instance.RabbitInstanceService
+	ResyncInterval time.Duration
+	RateLimiter    workqueue.TypedRateLimiter[ctrl.Request]
 }
 
 func (r *RabbitReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
@@ -56,19 +65,21 @@ func (r *RabbitReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 			req.Namespace, req.Name, instance.Spec.OperatorNamespace, r.CloudNamespace)
 		return ctrl.Result{}, nil
 	}
-	log.InfoC(ctx, "claimed RabbitInstance %s/%s; apply is not implemented in this section", req.Namespace, req.Name)
-	return ctrl.Result{}, nil
+	return r.apply(ctx, &instance)
 }
 
 // SetupWithManager watches every namespace. No generation predicate, so a refresh annotation enqueues a reconcile.
 func (r *RabbitReconciler) SetupWithManager(mgr ctrl.Manager) error {
-	return completeInstanceWatch(mgr, &maasv1.RabbitInstance{}, r)
+	return completeInstanceWatch(mgr, &maasv1.RabbitInstance{}, r, r.RateLimiter)
 }
 
-func completeInstanceWatch(mgr ctrl.Manager, object client.Object, reconciler reconcileFunc) error {
+func completeInstanceWatch(mgr ctrl.Manager, object client.Object, reconciler reconcileFunc, limiter workqueue.TypedRateLimiter[ctrl.Request]) error {
 	builder := ctrl.NewControllerManagedBy(mgr).For(object)
 	for _, p := range instanceWatchPredicates() {
 		builder = builder.WithEventFilter(p)
+	}
+	if limiter != nil {
+		builder = builder.WithOptions(controller.TypedOptions[ctrl.Request]{RateLimiter: limiter})
 	}
 	return builder.Complete(reconciler)
 }

@@ -107,21 +107,28 @@ func TestReconcileSkipsForeignClaimWithoutPatch(t *testing.T) {
 	assert.Zero(t, writing.writes)
 }
 
-func TestReconcileClaimedDoesNotWrite(t *testing.T) {
+func TestReconcileClaimedDoesNotPatchSpec(t *testing.T) {
 	ctx := context.Background()
 	scheme := Scheme()
 	kafka := &maasv1.KafkaInstance{
 		ObjectMeta: metav1.ObjectMeta{Name: "kafka-main", Namespace: "kafka-infra"},
-		Spec:       maasv1.KafkaInstanceSpec{OperatorNamespace: "maas-core"},
+		Spec:       maasv1.KafkaInstanceSpec{OperatorNamespace: "maas-core", Address: maasv1.KafkaAddress{Protocol: "PLAINTEXT", BootstrapServers: []string{"kafka:9092"}}},
 	}
-	base := fake.NewClientBuilder().WithScheme(scheme).WithObjects(kafka).Build()
-	writing := &denyWriteClient{Client: base, t: t}
+	base := fake.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(&maasv1.KafkaInstance{}).WithObjects(kafka).Build()
+	mockCtrl := gomock.NewController(t)
+	svc := mock_instance.NewMockKafkaInstanceService(mockCtrl)
+	svc.EXPECT().GetKafkaInstances(gomock.Any()).Return(&[]model.KafkaInstance{}, nil)
+	svc.EXPECT().Register(gomock.Any(), gomock.Any()).Return(&model.KafkaInstance{Id: "kafka-infra"}, nil)
 
-	result, err := (&KafkaReconciler{Client: writing, CloudNamespace: "maas-core"}).
+	result, err := (&KafkaReconciler{Client: base, CloudNamespace: "maas-core", Kafka: svc, ResyncInterval: time.Minute}).
 		Reconcile(ctx, ctrl.Request{NamespacedName: types.NamespacedName{Name: "kafka-main", Namespace: "kafka-infra"}})
 	require.NoError(t, err)
-	assert.Equal(t, ctrl.Result{}, result)
-	assert.Zero(t, writing.writes)
+	assert.Equal(t, time.Minute, result.RequeueAfter)
+
+	stored := &maasv1.KafkaInstance{}
+	require.NoError(t, base.Get(ctx, types.NamespacedName{Name: "kafka-main", Namespace: "kafka-infra"}, stored))
+	assert.Equal(t, "PLAINTEXT", stored.Spec.Address.Protocol)
+	assert.Equal(t, "kafka-infra", stored.Status.Alias)
 }
 
 func TestOperatorEnabledEnvReachesRestLock(t *testing.T) {
