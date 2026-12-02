@@ -27,18 +27,18 @@ func TestMapKafkaMatchesTopicResponseShape(t *testing.T) {
 			},
 		},
 	}
-	loaded := map[string]secretData{
+	loadedSecretsMap := map[string]secretData{
 		"ca":     {values: map[string]string{secretKeyCA: "CERT"}},
 		"admin":  {values: map[string]string{secretKeyUsername: "admin", secretKeyPassword: "admin-secret"}},
 		"client": {values: map[string]string{secretKeyUsername: "app-client", secretKeyPassword: "client-secret"}},
 	}
-	mapped, err := mapKafkaInstance(cr, loaded, "kafka-infra")
+	mappedInstanceRegistration, err := mapKafkaCrToInstanceRegistration(cr, loadedSecretsMap, "kafka-infra")
 	require.NoError(t, err)
-	assert.False(t, mapped.Default)
-	assert.Equal(t, model.SaslSsl, mapped.MaasProtocol)
-	assert.Equal(t, []string{"kafka.kafka-infra:9093"}, mapped.Addresses[model.SaslSsl])
-	assert.Equal(t, "plain:admin-secret", mapped.Credentials[model.Admin][0].Password)
-	assert.Equal(t, model.SCRAMAuth, mapped.Credentials[model.Client][0].AuthType)
+	assert.False(t, mappedInstanceRegistration.Default)
+	assert.Equal(t, model.SaslSsl, mappedInstanceRegistration.MaasProtocol)
+	assert.Equal(t, []string{"kafka.kafka-infra:9093"}, mappedInstanceRegistration.Addresses[model.SaslSsl])
+	assert.Equal(t, "plain:admin-secret", mappedInstanceRegistration.Credentials[model.Admin][0].Password)
+	assert.Equal(t, model.SCRAMAuth, mappedInstanceRegistration.Credentials[model.Client][0].AuthType)
 
 	rest := &model.KafkaInstance{
 		Id:           "kafka-infra",
@@ -51,7 +51,7 @@ func TestMapKafkaMatchesTopicResponseShape(t *testing.T) {
 		},
 	}
 	classifier := &model.Classifier{Name: "orders", Namespace: "app"}
-	fromCR := (&model.TopicRegistration{Topic: "orders", Namespace: "app", Classifier: classifier, InstanceRef: mapped}).ToResponseDto()
+	fromCR := (&model.TopicRegistration{Topic: "orders", Namespace: "app", Classifier: classifier, InstanceRef: mappedInstanceRegistration}).ToResponseDto()
 	fromREST := (&model.TopicRegistration{Topic: "orders", Namespace: "app", Classifier: classifier, InstanceRef: rest}).ToResponseDto()
 	assert.Equal(t, fromREST.Addresses, fromCR.Addresses)
 	assert.Equal(t, fromREST.CACert, fromCR.CACert)
@@ -67,9 +67,9 @@ func TestMapKafkaPlaintextHasNoCredentials(t *testing.T) {
 			Address: maasv1.KafkaAddress{Protocol: "PLAINTEXT", BootstrapServers: []string{"b:9092", "a:9092"}},
 		},
 	}
-	mapped, err := mapKafkaInstance(cr, nil, "kafka-infra")
+	mappedInstanceRegistration, err := mapKafkaCrToInstanceRegistration(cr, nil, "kafka-infra")
 	require.NoError(t, err)
-	assert.Nil(t, mapped.Credentials)
+	assert.Nil(t, mappedInstanceRegistration.Credentials)
 	assert.Equal(t, "a\nb", kafkaHostKey(cr.Spec.Address.BootstrapServers))
 }
 
@@ -82,13 +82,13 @@ func TestMapRabbitCopiesUsernameAndPlainPassword(t *testing.T) {
 			CredentialsSecretRef: maasv1.SecretNameRef{Name: "rabbit"},
 		},
 	}
-	mapped, err := mapRabbitInstance(cr, map[string]secretData{
+	mappedInstanceRegistration, err := mapRabbitCrToInstanceRegistration(cr, map[string]secretData{
 		"rabbit": {values: map[string]string{secretKeyUsername: "guest", secretKeyPassword: "guest-secret"}},
 	}, "rabbit-infra")
 	require.NoError(t, err)
-	assert.False(t, mapped.Default)
-	assert.Equal(t, "guest", mapped.User)
-	assert.Equal(t, "plain:guest-secret", mapped.Password)
+	assert.False(t, mappedInstanceRegistration.Default)
+	assert.Equal(t, "guest", mappedInstanceRegistration.User)
+	assert.Equal(t, "plain:guest-secret", mappedInstanceRegistration.Password)
 }
 
 func TestSecretValueNamesTheKeyAndNotTheValue(t *testing.T) {
@@ -108,7 +108,7 @@ func TestResolveKafkaNameAndURL(t *testing.T) {
 	}}
 	instanceBinding := resolveKafkaInstance(owned, "kafka-infra", "main", kafkaHostKey([]string{"kafka-new:9092"}))
 	assert.Equal(t, updateInstance, instanceBinding.action)
-	assert.Equal(t, "kept", instanceBinding.id)
+	assert.Equal(t, "kept", instanceBinding.instanceID)
 	assert.True(t, instanceBinding.currentDefault)
 	assert.Nil(t, instanceBinding.failure)
 
@@ -123,7 +123,7 @@ func TestResolveKafkaNameAndURL(t *testing.T) {
 	}}
 	adopt := resolveKafkaInstance(unmanaged, "team-foo", "team-foo", kafkaHostKey([]string{"kafka.kafka-infra:9093"}))
 	assert.Equal(t, updateInstance, adopt.action)
-	assert.Equal(t, "customer-external-kafka", adopt.id)
+	assert.Equal(t, "customer-external-kafka", adopt.instanceID)
 
 	claimed := []model.KafkaInstance{{
 		Id: "other", CRNamespace: "kafka-infra", CRName: "main",
@@ -135,5 +135,5 @@ func TestResolveKafkaNameAndURL(t *testing.T) {
 
 	fresh := resolveKafkaInstance(nil, "kafka-infra", "main", kafkaHostKey([]string{"kafka:9092"}))
 	assert.Equal(t, registerInstance, fresh.action)
-	assert.Equal(t, "kafka-infra", fresh.id)
+	assert.Equal(t, "kafka-infra", fresh.instanceID)
 }

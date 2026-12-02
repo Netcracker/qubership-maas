@@ -34,6 +34,7 @@ kubernetes:
 
 # KafkaInstance / RabbitInstance operator. Env: OPERATOR_ENABLED, DEFAULT_KAFKA_INSTANCE, DEFAULT_RABBIT_INSTANCE.
 # Resync: MAAS_INSTANCE_RESYNC_INTERVAL. Backoff stays 1s doubling to 5m.
+# Events: K8S_EVENTS_ENABLED. Default on; false records nothing.
 operator:
   enabled: false
 
@@ -41,6 +42,10 @@ maas:
   instance:
     resync:
       interval: "10m"
+
+k8s:
+  events:
+    enabled: true
 
 # Broker namespace of the instance CR that becomes the default. Empty: first registered instance.
 default:

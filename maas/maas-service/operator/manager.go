@@ -11,6 +11,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
+	"k8s.io/client-go/tools/events"
 	ctrl "sigs.k8s.io/controller-runtime"
 )
 
@@ -22,10 +23,13 @@ type Config struct {
 	Enabled bool
 	// CloudNamespace is CLOUD_NAMESPACE. The Lease is created there, and a CR is claimed
 	// only when spec.operatorNamespace equals it.
-	CloudNamespace string
-	Kafka          instance.KafkaInstanceService
-	Rabbit         instance.RabbitInstanceService
-	ResyncInterval time.Duration
+	CloudNamespace         string
+	Kafka                  instance.KafkaInstanceService
+	Rabbit                 instance.RabbitInstanceService
+	ResyncInterval         time.Duration
+	DefaultKafkaNamespace  string
+	DefaultRabbitNamespace string
+	EventsEnabled          bool
 }
 
 // Scheme contains the instance CRDs and the built-in kinds the leader election client needs.
@@ -65,21 +69,29 @@ func run(ctx context.Context, cfg Config) error {
 	if err != nil {
 		return err
 	}
+	var recorder events.EventRecorder
+	if cfg.EventsEnabled {
+		recorder = mgr.GetEventRecorder("maas-operator")
+	}
 	if err := (&KafkaReconciler{
-		Client:         mgr.GetClient(),
-		CloudNamespace: cfg.CloudNamespace,
-		Kafka:          cfg.Kafka,
-		ResyncInterval: cfg.ResyncInterval,
-		RateLimiter:    newBackoffLimiter(),
+		Client:                mgr.GetClient(),
+		CloudNamespace:        cfg.CloudNamespace,
+		Kafka:                 cfg.Kafka,
+		ResyncInterval:        cfg.ResyncInterval,
+		RateLimiter:           newBackoffLimiter(),
+		DefaultKafkaNamespace: cfg.DefaultKafkaNamespace,
+		Recorder:              recorder,
 	}).SetupWithManager(mgr); err != nil {
 		return err
 	}
 	if err := (&RabbitReconciler{
-		Client:         mgr.GetClient(),
-		CloudNamespace: cfg.CloudNamespace,
-		Rabbit:         cfg.Rabbit,
-		ResyncInterval: cfg.ResyncInterval,
-		RateLimiter:    newBackoffLimiter(),
+		Client:                 mgr.GetClient(),
+		CloudNamespace:         cfg.CloudNamespace,
+		Rabbit:                 cfg.Rabbit,
+		ResyncInterval:         cfg.ResyncInterval,
+		RateLimiter:            newBackoffLimiter(),
+		DefaultRabbitNamespace: cfg.DefaultRabbitNamespace,
+		Recorder:               recorder,
 	}).SetupWithManager(mgr); err != nil {
 		return err
 	}

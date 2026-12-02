@@ -121,16 +121,16 @@ default false, so `main` stays releasable after every merge.
 
 ## 6. Delete, defaults, and events
 
-- [ ] 6.1 Finalizer `maas.netcracker.com/instance` after a successful register
-- [ ] 6.2 CR delete always keeps the PG row (clear `cr_namespace` and `cr_name`, then
+- [x] 6.1 Finalizer `maas.netcracker.com/instance` after a successful register
+- [x] 6.2 CR delete always keeps the PG row (clear `cr_namespace` and `cr_name`, then
       remove the finalizer); no Unregister; no `deletionPolicy`
-- [ ] 6.3 `OPERATOR_ENABLED=false` and old-chart downgrade do not Unregister
-- [ ] 6.4 Default params `DEFAULT_*_INSTANCE` (compared with the CR `metadata.namespace`) and `ForcedDefault` rules
+- [x] 6.3 `OPERATOR_ENABLED=false` and old-chart downgrade do not Unregister
+- [x] 6.4 Default params `DEFAULT_*_INSTANCE` (compared with the CR `metadata.namespace`) and `ForcedDefault` rules
       from the spec; `Default` condition from PG (`Configured` / `ForcedDefault` / `NotDefault`, none before the
       first Register)
-- [ ] 6.5 Events in CR namespace; honor `K8S_EVENTS_ENABLED`; no Event for the `Default` condition or an unchanged
+- [x] 6.5 Events in CR namespace; honor `K8S_EVENTS_ENABLED`; no Event for the `Default` condition or an unchanged
       reason
-- [ ] 6.6 Unit tests: CR-delete hand-back (row remains, REST can Update and Unregister), default params (same CR name
+- [x] 6.6 Unit tests: CR-delete hand-back (row remains, REST can Update and Unregister), default params (same CR name
       in two namespaces does not flip the default), events on and off
 
 ## 7. Verify and archive (in the PR that completes section 6)

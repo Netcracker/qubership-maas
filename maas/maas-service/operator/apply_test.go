@@ -35,6 +35,7 @@ func TestApplyRegistersAndSetsAlias(t *testing.T) {
 		assert.Equal(t, "kafka-main", inst.CRName)
 		return inst, nil
 	})
+	expectKafkaDefault(svc, "kafka-infra")
 
 	result, err := (&KafkaReconciler{Client: cl, CloudNamespace: "maas", Kafka: svc, ResyncInterval: time.Minute}).
 		Reconcile(ctx, request("kafka-infra", "kafka-main"))
@@ -52,6 +53,11 @@ func TestApplyRegistersAndSetsAlias(t *testing.T) {
 	stalled := meta.FindStatusCondition(stored.Status.Conditions, conditionStalled)
 	require.NotNil(t, stalled)
 	assert.Equal(t, metav1.ConditionFalse, stalled.Status)
+	assert.Contains(t, stored.Finalizers, instanceFinalizer)
+	def := meta.FindStatusCondition(stored.Status.Conditions, conditionDefault)
+	require.NotNil(t, def)
+	assert.Equal(t, reasonForcedDefault, def.Reason)
+	assert.Equal(t, metav1.ConditionTrue, def.Status)
 }
 
 func TestApplySecretErrorKeepsAliasEmpty(t *testing.T) {
@@ -72,6 +78,8 @@ func TestApplySecretErrorKeepsAliasEmpty(t *testing.T) {
 	assert.Equal(t, reasonSecretError, meta.FindStatusCondition(stored.Status.Conditions, conditionReady).Reason)
 	assert.Equal(t, metav1.ConditionFalse, meta.FindStatusCondition(stored.Status.Conditions, conditionStalled).Status)
 	assert.Equal(t, phaseBackingOff, stored.Status.Phase)
+	assert.Empty(t, stored.Finalizers)
+	assert.Nil(t, meta.FindStatusCondition(stored.Status.Conditions, conditionDefault))
 }
 
 func TestApplyHealthCheckFailedDoesNotDropAPreviousRow(t *testing.T) {
@@ -134,6 +142,7 @@ func TestApplyAdoptsUnmanagedRow(t *testing.T) {
 		assert.Equal(t, "team-foo", inst.CRNamespace)
 		return inst, nil
 	})
+	expectKafkaDefault(svc, "customer-external-kafka")
 
 	_, err := (&KafkaReconciler{Client: cl, CloudNamespace: "maas", Kafka: svc, ResyncInterval: time.Minute}).
 		Reconcile(ctx, request("team-foo", "team-foo"))
@@ -168,6 +177,7 @@ func TestApplySkipThenRefreshThenRotation(t *testing.T) {
 		instances = []model.KafkaInstance{*inst}
 		return inst, nil
 	}).AnyTimes()
+	expectKafkaDefault(svc, "kafka-infra")
 
 	reconciler := &KafkaReconciler{Client: cl, CloudNamespace: "maas", Kafka: svc, ResyncInterval: time.Minute}
 	_, err := reconciler.Reconcile(ctx, request("kafka-infra", "kafka-main"))
@@ -259,6 +269,10 @@ func instanceClient(objects ...client.Object) client.Client {
 	return fake.NewClientBuilder().WithScheme(Scheme()).
 		WithStatusSubresource(&maasv1.KafkaInstance{}, &maasv1.RabbitInstance{}).
 		WithObjects(objects...).Build()
+}
+
+func expectKafkaDefault(svc *mock_instance.MockKafkaInstanceService, id string) {
+	svc.EXPECT().GetDefault(gomock.Any()).Return(&model.KafkaInstance{Id: id, Default: true}, nil).AnyTimes()
 }
 
 func request(namespace, name string) ctrl.Request {

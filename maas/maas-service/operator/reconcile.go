@@ -22,10 +22,12 @@ func instanceWatchPredicates() []predicate.Predicate {
 // KafkaReconciler watches KafkaInstance cluster-wide and registers or updates the PostgreSQL row.
 type KafkaReconciler struct {
 	client.Client
-	CloudNamespace string
-	Kafka          instance.KafkaInstanceService
-	ResyncInterval time.Duration
-	RateLimiter    workqueue.TypedRateLimiter[ctrl.Request]
+	CloudNamespace        string
+	Kafka                 instance.KafkaInstanceService
+	ResyncInterval        time.Duration
+	RateLimiter           workqueue.TypedRateLimiter[ctrl.Request]
+	DefaultKafkaNamespace string
+	Recorder              instanceEventRecorder
 }
 
 func (r *KafkaReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
@@ -49,10 +51,12 @@ func (r *KafkaReconciler) SetupWithManager(mgr ctrl.Manager) error {
 // RabbitReconciler watches RabbitInstance cluster-wide and registers or updates the PostgreSQL row.
 type RabbitReconciler struct {
 	client.Client
-	CloudNamespace string
-	Rabbit         instance.RabbitInstanceService
-	ResyncInterval time.Duration
-	RateLimiter    workqueue.TypedRateLimiter[ctrl.Request]
+	CloudNamespace         string
+	Rabbit                 instance.RabbitInstanceService
+	ResyncInterval         time.Duration
+	RateLimiter            workqueue.TypedRateLimiter[ctrl.Request]
+	DefaultRabbitNamespace string
+	Recorder               instanceEventRecorder
 }
 
 func (r *RabbitReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {

@@ -11,8 +11,9 @@ Architecture and reconcile behavior: [operator_design.md](operator_design.md).
 
 - Kubernetes **1.32+** (CEL on CRDs, selectable fields on `spec.operatorNamespace`).
 - Install CRDs from `crds/` in the platform **zero wave** before the MaaS Application Syncs.
-- Per broker namespace: Role + RoleBinding so the MaaS ServiceAccount can `get`/`list`/`watch` Secrets referenced by
-  the CR.
+- Per broker namespace: Role + RoleBinding so the MaaS ServiceAccount can `get` Secrets referenced by the CR.
+  The chart does not create it. See [Secret access](#secret-access).
+- `spec.operatorNamespace` must equal that MaaS `CLOUD_NAMESPACE`. Any other value is skipped and status stays empty.
 
 ## Install order
 
@@ -43,7 +44,54 @@ restrictedEnvironment: false
 ```
 
 With `OPERATOR_ENABLED: false`, manager REST still works; instance CRs are not reconciled and the chart does not
-render operator ClusterRole.
+render operator ClusterRole. Turning it off does not unregister rows. Rows keep `cr_namespace`, and turning it back
+on locks them again.
+
+A registered custom resource is reconciled again every 10 minutes (`MAAS_INSTANCE_RESYNC_INTERVAL`). That re-reads
+Secrets and refreshes `DEFAULT`. It is not a chart value. To apply sooner, use
+[Apply immediately](#apply-immediately).
+
+## Secret access
+
+The MaaS ClusterRole does not grant Secrets. In each broker namespace, `get` on the Secrets named by the custom
+resource:
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: maas-operator-secrets
+  namespace: kafka-infra
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: maas-operator-secrets
+  namespace: kafka-infra
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: maas-operator-secrets
+subjects:
+  - kind: ServiceAccount
+    name: maas-service
+    namespace: maas
+```
+
+`namespace` on the Role is the broker namespace. `subjects.namespace` is the MaaS namespace. A missing Role shows
+`SecretError` on the custom resource.
+
+## Name and id
+
+`metadata.name` is only the object name. A new PostgreSQL id is `metadata.namespace`. `status.alias` is that id, and
+it is the value applications put in `instanceId` or an instance designator. After
+[adopt](#existing-registration), alias stays the old id and differs from the namespace. The operator does not rename
+an existing id. Set `metadata.name` equal to the namespace unless you have a reason not to. One namespace holds at
+most one `KafkaInstance` and one `RabbitInstance`. An external broker needs its own namespace.
 
 ## Sample CRs
 
@@ -121,11 +169,69 @@ CEL rejects `SASL_SSL` + `PLAIN` without `clientCert`. Use `clientCert: true` (`
 nine-row matrix and the library priority list are in
 [operator_design.md](operator_design.md#client-library-compatibility).
 
+## One custom resource per namespace
+
+A second `KafkaInstance` or `RabbitInstance` in the same namespace stays `InvalidConfiguration` with reason
+`DuplicateNamespace`. The same phase is used when the namespace id is already registered (`DuplicateInstanceName`) or
+when these bootstrap hosts or this AMQP URL already belong to another custom resource (`InvalidSpec`). Kafka matches
+the whole bootstrap host list, ignoring port and order. Rabbit matches `spec.amqpURL`. Nothing is retried until the
+spec or the [refresh annotation](#apply-immediately) changes.
+
+## Existing registration
+
+An unmanaged PostgreSQL row with the same bootstrap hosts or the same AMQP URL is adopted. The custom resource keeps
+that row's id in `status.alias`. Topics and vhosts stay on that id. A row already owned by another custom resource is
+`InvalidSpec` and is not taken over. Install-time `MAAS_KAFKA_INSTANCE_BODY` / `MAAS_RABBIT_INSTANCE_BODY` register
+first; the custom resource then adopts that row by URL.
+
+Delete removes the finalizer and clears `cr_namespace` and `cr_name` only. The registration, topics, and vhosts stay.
+REST can change that id again. While the operator is enabled, REST Update and Unregister of an owned row return
+`409`. SetDefault returns `409` while `DEFAULT_*_INSTANCE` is set for that kind.
+
+## Default
+
+There is no default field on the custom resource. `DEFAULT_KAFKA_INSTANCE` and `DEFAULT_RABBIT_INSTANCE` name the
+broker namespace. Kafka and Rabbit are independent.
+
+- Empty: the first registered row of that kind is the default. Its `DEFAULT` column is `ForcedDefault`.
+- Set: the named namespace becomes the default on its next reconcile (`Configured`). Other custom resources show
+  `NotDefault`. The previous one keeps its old column until its own reconcile (10 minutes, a spec change, or the
+  refresh annotation).
+- Clearing the parameter does not clear the default in PostgreSQL.
+
+## Apply immediately
+
+The operator does not watch Secrets. A rotated Secret is read on the next reconcile: a spec
+change, the 10-minute resync, or annotation `maas.netcracker.com/refresh` on that custom resource.
+Set it to apply the `KafkaInstance` or `RabbitInstance` now. The annotation is stored on the object.
+The operator does not parse the text. It must differ from the value already stored there (also copied
+into `status.secretRevisions`). Setting the same text again does not force an apply. A new unix
+timestamp is a convenient value:
+
+```bash
+kubectl annotate kafkainstance <name> -n <namespace> maas.netcracker.com/refresh="$(date +%s)" --overwrite
+kubectl annotate rabbitinstance <name> -n <namespace> maas.netcracker.com/refresh="$(date +%s)" --overwrite
+```
+
 ## Status and troubleshooting
 
-- Use `kubectl get kafkainstances` / `kubectl get rabbitinstances` (`mkafi` / `mrabi`). Columns include `READY`,
-  `DEFAULT`, `ALIAS`, and `PHASE`. `ALIAS` is `status.alias`, the PostgreSQL instance id.
-- While the operator is enabled, manager REST cannot Update or Unregister a row whose `cr_namespace` is set (`409`).
-  Change the CR, or delete it. Delete does not remove the PostgreSQL registration: ProcessCR clears `cr_namespace` and
-  `cr_name`, then REST can change that id again. See [rest_api.md](rest_api.md) and
-  [troubleshooting.md](troubleshooting.md).
+- After a Secret rotation, apply the custom resource immediately with `maas.netcracker.com/refresh`
+  ([Apply immediately](#apply-immediately)). The same step is in
+  [troubleshooting.md](troubleshooting.md#apply-a-kafkainstance-or-rabbitinstance-immediately).
+- `kubectl get kafkainstances` / `kubectl get rabbitinstances` (`mkafi` / `mrabi`). Columns: `READY`, `DEFAULT`,
+  `ALIAS`, `PHASE`. `ALIAS` is `status.alias`.
+- `kubectl describe` shows Events in the custom resource namespace. `InstanceRegistered` is Normal. `SecretError`,
+  `HealthCheckFailed`, `DuplicateNamespace`, `DuplicateInstanceName`, and `InvalidSpec` are Warning. The `Default`
+  condition does not emit an Event. `K8S_EVENTS_ENABLED: false` records nothing.
+- A successful register adds finalizer `maas.netcracker.com/instance`.
+
+| `PHASE` | `READY` reason | What to do |
+| --- | --- | --- |
+| `Succeeded` | `InstanceRegistered` | In use. `status.alias` is the id. |
+| `BackingOff` | `SecretError` | Secret missing, key missing or empty, or `get` forbidden. Fix the Secret or the [Role](#secret-access). Retries on its own, up to 5 minutes. |
+| `BackingOff` | `HealthCheckFailed` | Broker health check failed. The row is not removed. Retries on its own, up to 5 minutes. |
+| `InvalidConfiguration` | `DuplicateNamespace`, `DuplicateInstanceName`, `InvalidSpec` | Change the spec or the refresh annotation. It does not retry by itself. |
+
+`DEFAULT` stays empty until the first successful register. Reasons are in [Default](#default). See
+[rest_api.md](rest_api.md) and
+[troubleshooting.md](troubleshooting.md#kafkainstance-or-rabbitinstance-phase).

@@ -39,23 +39,23 @@ type secretData struct {
 }
 
 func readSecrets(ctx context.Context, reader client.Reader, namespace string, names []string) (map[string]secretData, map[string]string, error) {
-	loaded := map[string]secretData{}
-	revisions := map[string]string{}
-	for _, name := range names {
-		if name == "" {
+	loadedSecretsMap := map[string]secretData{}
+	secretResourceVersions := map[string]string{}
+	for _, secretName := range names {
+		if secretName == "" {
 			continue
 		}
-		if _, seen := loaded[name]; seen {
+		if _, seen := loadedSecretsMap[secretName]; seen {
 			continue
 		}
-		secret, err := readSecret(ctx, reader, namespace, name)
+		secretContents, err := readSecret(ctx, reader, namespace, secretName)
 		if err != nil {
 			return nil, nil, err
 		}
-		loaded[name] = secret
-		revisions[name] = secret.resourceVersion
+		loadedSecretsMap[secretName] = secretContents
+		secretResourceVersions[secretName] = secretContents.resourceVersion
 	}
-	return loaded, revisions, nil
+	return loadedSecretsMap, secretResourceVersions, nil
 }
 
 func readSecret(ctx context.Context, reader client.Reader, namespace, name string) (secretData, error) {
@@ -77,12 +77,12 @@ func readSecret(ctx context.Context, reader client.Reader, namespace, name strin
 	return secretData{resourceVersion: obj.ResourceVersion, values: values}, nil
 }
 
-func secretValue(loaded map[string]secretData, secretName, key string) (string, error) {
-	secret, ok := loaded[secretName]
+func secretValue(loadedSecretsMap map[string]secretData, secretName, key string) (string, error) {
+	secretContents, ok := loadedSecretsMap[secretName]
 	if !ok {
 		return "", &secretError{message: fmt.Sprintf("Secret %q was not found", secretName)}
 	}
-	value, ok := secret.values[key]
+	value, ok := secretContents.values[key]
 	if !ok || strings.TrimSpace(value) == "" {
 		return "", &secretError{message: fmt.Sprintf("Secret %q has no %q key", secretName, key)}
 	}

@@ -32,23 +32,29 @@ const (
 )
 
 func (r *KafkaReconciler) apply(ctx context.Context, cr *maasv1.KafkaInstance) (ctrl.Result, error) {
-	if cr.DeletionTimestamp != nil && !cr.DeletionTimestamp.IsZero() {
-		log.InfoC(ctx, "KafkaInstance %s/%s is terminating; delete handling is a later section", cr.Namespace, cr.Name)
-		return ctrl.Result{}, nil
-	}
 	if r.Kafka == nil {
 		return ctrl.Result{}, errors.New("kafka instance service is not configured")
 	}
-	loaded, revisions, err := readSecrets(ctx, r.Client, cr.Namespace, kafkaSecretNames(cr.Spec))
+	if isDeleting(cr) {
+		if err := r.releaseKafka(ctx, cr); err != nil {
+			return ctrl.Result{}, err
+		}
+		return ctrl.Result{}, nil
+	}
+	loadedSecretsMap, secretResourceVersions, err := readSecrets(ctx, r.Client, cr.Namespace, kafkaSecretNames(cr.Spec))
 	if err != nil {
 		return r.finishKafka(ctx, cr, failureDecision(err))
 	}
-	revisions[revisionKeyRefresh] = cr.Annotations[refreshAnnotation]
-	mappedInstance, err := mapKafkaInstance(cr, loaded, cr.Namespace)
+	secretResourceVersions[revisionKeyRefresh] = cr.Annotations[refreshAnnotation]
+	mappedInstanceRegistration, err := mapKafkaCrToInstanceRegistration(cr, loadedSecretsMap, cr.Namespace)
 	if err != nil {
 		return r.finishKafka(ctx, cr, failureDecision(err))
 	}
-	if skipApply(cr.Status, cr.Generation, revisions) {
+	if skipApply(cr.Status, cr.Generation, secretResourceVersions) {
+		// DEFAULT_KAFKA_INSTANCE can change on the MaaS process without a custom resource change.
+		if err := r.refreshKafkaDefault(ctx, cr); err != nil {
+			return ctrl.Result{}, err
+		}
 		return ctrl.Result{RequeueAfter: r.resyncInterval()}, nil
 	}
 	existingInstances, err := r.Kafka.GetKafkaInstances(ctx)
@@ -62,47 +68,62 @@ func (r *KafkaReconciler) apply(ctx context.Context, cr *maasv1.KafkaInstance) (
 		kafkaHostKey(cr.Spec.Address.BootstrapServers),
 	)
 	if instanceBinding.failure != nil {
-		return r.finishKafka(ctx, cr, stalledDecision(instanceBinding.failure, revisions))
+		return r.finishKafka(ctx, cr, stalledDecision(instanceBinding.failure, secretResourceVersions))
 	}
-	mappedInstance.Id = instanceBinding.id
+	mappedInstanceRegistration.Id = instanceBinding.instanceID
 	if instanceBinding.currentDefault {
-		mappedInstance.Default = true
+		mappedInstanceRegistration.Default = true
 	}
 	var writeErr error
 	switch instanceBinding.action {
 	case registerInstance:
-		_, writeErr = r.Kafka.Register(ctx, mappedInstance)
+		_, writeErr = r.Kafka.Register(ctx, mappedInstanceRegistration)
 	case updateInstance:
-		_, writeErr = r.Kafka.Update(ctx, mappedInstance)
+		_, writeErr = r.Kafka.Update(ctx, mappedInstanceRegistration)
 	}
 	if writeErr != nil {
 		decision := failureDecision(writeErr)
 		if !decision.transient {
-			decision.revisions = revisions
+			decision.secretResourceVersions = secretResourceVersions
 		}
 		return r.finishKafka(ctx, cr, decision)
 	}
-	return r.finishKafka(ctx, cr, successDecision(instanceBinding.id, revisions))
+	if err := ensureFinalizer(ctx, r.Client, cr); err != nil {
+		return ctrl.Result{}, err
+	}
+	defaultCondition, err := r.reconcileKafkaDefaultCondition(ctx, cr.Namespace, instanceBinding.instanceID)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	decision := successDecision(instanceBinding.instanceID, secretResourceVersions)
+	decision.defaultCondition = defaultCondition
+	return r.finishKafka(ctx, cr, decision)
 }
 
 func (r *RabbitReconciler) apply(ctx context.Context, cr *maasv1.RabbitInstance) (ctrl.Result, error) {
-	if cr.DeletionTimestamp != nil && !cr.DeletionTimestamp.IsZero() {
-		log.InfoC(ctx, "RabbitInstance %s/%s is terminating; delete handling is a later section", cr.Namespace, cr.Name)
-		return ctrl.Result{}, nil
-	}
 	if r.Rabbit == nil {
 		return ctrl.Result{}, errors.New("rabbit instance service is not configured")
 	}
-	loaded, revisions, err := readSecrets(ctx, r.Client, cr.Namespace, []string{cr.Spec.CredentialsSecretRef.Name})
+	if isDeleting(cr) {
+		if err := r.releaseRabbit(ctx, cr); err != nil {
+			return ctrl.Result{}, err
+		}
+		return ctrl.Result{}, nil
+	}
+	loadedSecretsMap, secretResourceVersions, err := readSecrets(ctx, r.Client, cr.Namespace, []string{cr.Spec.CredentialsSecretRef.Name})
 	if err != nil {
 		return r.finishRabbit(ctx, cr, failureDecision(err))
 	}
-	revisions[revisionKeyRefresh] = cr.Annotations[refreshAnnotation]
-	mappedInstance, err := mapRabbitInstance(cr, loaded, cr.Namespace)
+	secretResourceVersions[revisionKeyRefresh] = cr.Annotations[refreshAnnotation]
+	mappedInstanceRegistration, err := mapRabbitCrToInstanceRegistration(cr, loadedSecretsMap, cr.Namespace)
 	if err != nil {
 		return r.finishRabbit(ctx, cr, failureDecision(err))
 	}
-	if skipApply(cr.Status, cr.Generation, revisions) {
+	if skipApply(cr.Status, cr.Generation, secretResourceVersions) {
+		// DEFAULT_RABBIT_INSTANCE can change on the MaaS process without a custom resource change.
+		if err := r.refreshRabbitDefault(ctx, cr); err != nil {
+			return ctrl.Result{}, err
+		}
 		return ctrl.Result{RequeueAfter: r.resyncInterval()}, nil
 	}
 	existingInstances, err := r.Rabbit.GetRabbitInstances(ctx)
@@ -116,27 +137,36 @@ func (r *RabbitReconciler) apply(ctx context.Context, cr *maasv1.RabbitInstance)
 		rabbitURLKey(cr.Spec.AmqpURL),
 	)
 	if instanceBinding.failure != nil {
-		return r.finishRabbit(ctx, cr, stalledDecision(instanceBinding.failure, revisions))
+		return r.finishRabbit(ctx, cr, stalledDecision(instanceBinding.failure, secretResourceVersions))
 	}
-	mappedInstance.Id = instanceBinding.id
+	mappedInstanceRegistration.Id = instanceBinding.instanceID
 	if instanceBinding.currentDefault {
-		mappedInstance.Default = true
+		mappedInstanceRegistration.Default = true
 	}
 	var writeErr error
 	switch instanceBinding.action {
 	case registerInstance:
-		_, writeErr = r.Rabbit.Register(ctx, mappedInstance)
+		_, writeErr = r.Rabbit.Register(ctx, mappedInstanceRegistration)
 	case updateInstance:
-		_, writeErr = r.Rabbit.Update(ctx, mappedInstance)
+		_, writeErr = r.Rabbit.Update(ctx, mappedInstanceRegistration)
 	}
 	if writeErr != nil {
 		decision := failureDecision(writeErr)
 		if !decision.transient {
-			decision.revisions = revisions
+			decision.secretResourceVersions = secretResourceVersions
 		}
 		return r.finishRabbit(ctx, cr, decision)
 	}
-	return r.finishRabbit(ctx, cr, successDecision(instanceBinding.id, revisions))
+	if err := ensureFinalizer(ctx, r.Client, cr); err != nil {
+		return ctrl.Result{}, err
+	}
+	defaultCondition, err := r.reconcileRabbitDefaultCondition(ctx, cr.Namespace, instanceBinding.instanceID)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	decision := successDecision(instanceBinding.instanceID, secretResourceVersions)
+	decision.defaultCondition = defaultCondition
+	return r.finishRabbit(ctx, cr, decision)
 }
 
 // applyDecision is the status patch and the work-queue result for one reconcile.
@@ -159,40 +189,42 @@ type applyDecision struct {
 	alias string
 	// setAlias writes alias. Left false on failure so an id already stored is kept.
 	setAlias bool
-	// revisions are Secret resourceVersions plus the refresh annotation, compared by skipApply.
-	revisions map[string]string
+	// secretResourceVersions are Secret resourceVersions plus the refresh annotation, compared by skipApply.
+	secretResourceVersions map[string]string
 	// stamp writes observedGeneration and secretRevisions. A transient failure leaves them unchanged.
 	stamp bool
 	// requestID is the new UUID stored in status.lastRequestId.
 	requestID string
+	// defaultCondition is the Default status condition. Nil before any row is default.
+	defaultCondition *metav1.Condition
 }
 
-func successDecision(id string, revisions map[string]string) applyDecision {
+func successDecision(instanceID string, secretResourceVersions map[string]string) applyDecision {
 	return applyDecision{
-		reason:    reasonRegistered,
-		message:   fmt.Sprintf("instance %q is registered", id),
-		ready:     metav1.ConditionTrue,
-		stalled:   metav1.ConditionFalse,
-		phase:     phaseSucceeded,
-		resync:    true,
-		alias:     id,
-		setAlias:  true,
-		revisions: revisions,
-		stamp:     true,
-		requestID: uuid.NewString(),
+		reason:                 reasonRegistered,
+		message:                fmt.Sprintf("instance %q is registered", instanceID),
+		ready:                  metav1.ConditionTrue,
+		stalled:                metav1.ConditionFalse,
+		phase:                  phaseSucceeded,
+		resync:                 true,
+		alias:                  instanceID,
+		setAlias:               true,
+		secretResourceVersions: secretResourceVersions,
+		stamp:                  true,
+		requestID:              uuid.NewString(),
 	}
 }
 
-func stalledDecision(failure *applyFailure, revisions map[string]string) applyDecision {
+func stalledDecision(failure *applyFailure, secretResourceVersions map[string]string) applyDecision {
 	return applyDecision{
-		reason:    failure.reason,
-		message:   failure.message,
-		ready:     metav1.ConditionFalse,
-		stalled:   metav1.ConditionTrue,
-		phase:     phaseInvalidConfiguration,
-		revisions: revisions,
-		stamp:     true,
-		requestID: uuid.NewString(),
+		reason:                 failure.reason,
+		message:                failure.message,
+		ready:                  metav1.ConditionFalse,
+		stalled:                metav1.ConditionTrue,
+		phase:                  phaseInvalidConfiguration,
+		secretResourceVersions: secretResourceVersions,
+		stamp:                  true,
+		requestID:              uuid.NewString(),
 	}
 }
 
@@ -239,8 +271,8 @@ func failureDecision(err error) applyDecision {
 	return decision
 }
 
-func skipApply(status maasv1.OperatorStatus, generation int64, revisions map[string]string) bool {
-	if status.ObservedGeneration != generation || !maps.Equal(status.SecretRevisions, revisions) {
+func skipApply(status maasv1.OperatorStatus, generation int64, secretResourceVersions map[string]string) bool {
+	if status.ObservedGeneration != generation || !maps.Equal(status.SecretRevisions, secretResourceVersions) {
 		return false
 	}
 	ready := meta.FindStatusCondition(status.Conditions, conditionReady)
@@ -261,18 +293,46 @@ func (r *RabbitReconciler) resyncInterval() time.Duration {
 	return defaultResyncInterval
 }
 
+func (r *KafkaReconciler) refreshKafkaDefault(ctx context.Context, cr *maasv1.KafkaInstance) error {
+	defaultCondition, err := r.reconcileKafkaDefaultCondition(ctx, cr.Namespace, cr.Status.Alias)
+	if err != nil || defaultCondition == nil || conditionUnchanged(cr.Status, *defaultCondition) {
+		return err
+	}
+	return patchDefaultCondition(ctx, r.Client, cr, &cr.Status, *defaultCondition)
+}
+
+func (r *RabbitReconciler) refreshRabbitDefault(ctx context.Context, cr *maasv1.RabbitInstance) error {
+	defaultCondition, err := r.reconcileRabbitDefaultCondition(ctx, cr.Namespace, cr.Status.Alias)
+	if err != nil || defaultCondition == nil || conditionUnchanged(cr.Status, *defaultCondition) {
+		return err
+	}
+	return patchDefaultCondition(ctx, r.Client, cr, &cr.Status, *defaultCondition)
+}
+
 func (r *KafkaReconciler) finishKafka(ctx context.Context, cr *maasv1.KafkaInstance, decision applyDecision) (ctrl.Result, error) {
+	previous := readyReason(cr.Status)
 	if err := patchStatus(ctx, r.Client, cr, &cr.Status, decision); err != nil {
 		return ctrl.Result{}, err
 	}
+	emitInstanceEvent(r.Recorder, cr, previous, decision)
 	return decision.result(r.resyncInterval())
 }
 
 func (r *RabbitReconciler) finishRabbit(ctx context.Context, cr *maasv1.RabbitInstance, decision applyDecision) (ctrl.Result, error) {
+	previous := readyReason(cr.Status)
 	if err := patchStatus(ctx, r.Client, cr, &cr.Status, decision); err != nil {
 		return ctrl.Result{}, err
 	}
+	emitInstanceEvent(r.Recorder, cr, previous, decision)
 	return decision.result(r.resyncInterval())
+}
+
+func readyReason(status maasv1.OperatorStatus) string {
+	ready := meta.FindStatusCondition(status.Conditions, conditionReady)
+	if ready == nil {
+		return ""
+	}
+	return ready.Reason
 }
 
 func (d applyDecision) result(resync time.Duration) (ctrl.Result, error) {
@@ -294,7 +354,7 @@ func patchStatus(ctx context.Context, writer client.Client, obj client.Object, s
 	}
 	if decision.stamp {
 		status.ObservedGeneration = obj.GetGeneration()
-		status.SecretRevisions = decision.revisions
+		status.SecretRevisions = decision.secretResourceVersions
 	}
 	now := metav1.Now()
 	meta.SetStatusCondition(&status.Conditions, metav1.Condition{
@@ -312,6 +372,29 @@ func patchStatus(ctx context.Context, writer client.Client, obj client.Object, s
 		Message:            decision.message,
 		ObservedGeneration: obj.GetGeneration(),
 		LastTransitionTime: now,
+	})
+	if decision.defaultCondition != nil {
+		meta.SetStatusCondition(&status.Conditions, metav1.Condition{
+			Type:               decision.defaultCondition.Type,
+			Status:             decision.defaultCondition.Status,
+			Reason:             decision.defaultCondition.Reason,
+			Message:            decision.defaultCondition.Message,
+			ObservedGeneration: obj.GetGeneration(),
+			LastTransitionTime: now,
+		})
+	}
+	return writer.Status().Patch(ctx, obj, client.MergeFrom(base))
+}
+
+func patchDefaultCondition(ctx context.Context, writer client.Client, obj client.Object, status *maasv1.OperatorStatus, condition metav1.Condition) error {
+	base := obj.DeepCopyObject().(client.Object)
+	meta.SetStatusCondition(&status.Conditions, metav1.Condition{
+		Type:               condition.Type,
+		Status:             condition.Status,
+		Reason:             condition.Reason,
+		Message:            condition.Message,
+		ObservedGeneration: obj.GetGeneration(),
+		LastTransitionTime: metav1.Now(),
 	})
 	return writer.Status().Patch(ctx, obj, client.MergeFrom(base))
 }

@@ -119,6 +119,7 @@ func TestReconcileClaimedDoesNotPatchSpec(t *testing.T) {
 	svc := mock_instance.NewMockKafkaInstanceService(mockCtrl)
 	svc.EXPECT().GetKafkaInstances(gomock.Any()).Return(&[]model.KafkaInstance{}, nil)
 	svc.EXPECT().Register(gomock.Any(), gomock.Any()).Return(&model.KafkaInstance{Id: "kafka-infra"}, nil)
+	svc.EXPECT().GetDefault(gomock.Any()).Return(&model.KafkaInstance{Id: "kafka-infra", Default: true}, nil)
 
 	result, err := (&KafkaReconciler{Client: base, CloudNamespace: "maas-core", Kafka: svc, ResyncInterval: time.Minute}).
 		Reconcile(ctx, ctrl.Request{NamespacedName: types.NamespacedName{Name: "kafka-main", Namespace: "kafka-infra"}})

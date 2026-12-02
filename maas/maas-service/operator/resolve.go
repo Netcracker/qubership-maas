@@ -18,8 +18,8 @@ const (
 type instanceBinding struct {
 	// action is registerInstance or updateInstance. Ignored when failure is set.
 	action bindingAction
-	// id is the PostgreSQL instance id to register or update.
-	id string
+	// instanceID is the PostgreSQL instance id to register or update.
+	instanceID string
 	// currentDefault is the existing row's default flag. True when that row is already the default.
 	currentDefault bool
 	// failure is set when the custom resource cannot be attached. Register and Update are skipped.
@@ -27,11 +27,11 @@ type instanceBinding struct {
 }
 
 // listedInstances unwraps the instance-service pointer. A nil pointer means none are registered.
-func listedInstances[T any](listed *[]T) []T {
-	if listed == nil {
+func listedInstances[T any](storedInstances *[]T) []T {
+	if storedInstances == nil {
 		return []T{}
 	}
-	return *listed
+	return *storedInstances
 }
 
 // applyFailure is a resolve result that stalls the custom resource instead of writing a row.
@@ -44,14 +44,14 @@ type applyFailure struct {
 	stalled bool
 }
 
-func resolveKafkaInstance(instances []model.KafkaInstance, namespace, name, hostKey string) instanceBinding {
+func resolveKafkaInstance(instances []model.KafkaInstance, namespace, name, bootstrapHostKey string) instanceBinding {
 	for i := range instances {
 		instance := &instances[i]
 		if instance.CRNamespace != namespace {
 			continue
 		}
 		if instance.CRName == name {
-			return instanceBinding{action: updateInstance, id: instance.Id, currentDefault: instance.Default}
+			return instanceBinding{action: updateInstance, instanceID: instance.Id, currentDefault: instance.Default}
 		}
 		return instanceBinding{failure: &applyFailure{
 			reason:  reasonDuplicateNamespace,
@@ -61,7 +61,7 @@ func resolveKafkaInstance(instances []model.KafkaInstance, namespace, name, host
 	}
 	for i := range instances {
 		instance := &instances[i]
-		if hostKey == "" || kafkaInstanceHostKey(instance.Addresses) != hostKey {
+		if bootstrapHostKey == "" || kafkaInstanceHostKey(instance.Addresses) != bootstrapHostKey {
 			continue
 		}
 		if instance.CRNamespace != "" {
@@ -71,7 +71,7 @@ func resolveKafkaInstance(instances []model.KafkaInstance, namespace, name, host
 				stalled: true,
 			}}
 		}
-		return instanceBinding{action: updateInstance, id: instance.Id, currentDefault: instance.Default}
+		return instanceBinding{action: updateInstance, instanceID: instance.Id, currentDefault: instance.Default}
 	}
 	for i := range instances {
 		if instances[i].Id == namespace {
@@ -82,17 +82,17 @@ func resolveKafkaInstance(instances []model.KafkaInstance, namespace, name, host
 			}}
 		}
 	}
-	return instanceBinding{action: registerInstance, id: namespace}
+	return instanceBinding{action: registerInstance, instanceID: namespace}
 }
 
-func resolveRabbitInstance(instances []model.RabbitInstance, namespace, name, amqpKey string) instanceBinding {
+func resolveRabbitInstance(instances []model.RabbitInstance, namespace, name, amqpURLKey string) instanceBinding {
 	for i := range instances {
 		instance := &instances[i]
 		if instance.CRNamespace != namespace {
 			continue
 		}
 		if instance.CRName == name {
-			return instanceBinding{action: updateInstance, id: instance.Id, currentDefault: instance.Default}
+			return instanceBinding{action: updateInstance, instanceID: instance.Id, currentDefault: instance.Default}
 		}
 		return instanceBinding{failure: &applyFailure{
 			reason:  reasonDuplicateNamespace,
@@ -102,7 +102,7 @@ func resolveRabbitInstance(instances []model.RabbitInstance, namespace, name, am
 	}
 	for i := range instances {
 		instance := &instances[i]
-		if amqpKey == "" || rabbitURLKey(instance.AmqpUrl) != amqpKey {
+		if amqpURLKey == "" || rabbitURLKey(instance.AmqpUrl) != amqpURLKey {
 			continue
 		}
 		if instance.CRNamespace != "" {
@@ -112,7 +112,7 @@ func resolveRabbitInstance(instances []model.RabbitInstance, namespace, name, am
 				stalled: true,
 			}}
 		}
-		return instanceBinding{action: updateInstance, id: instance.Id, currentDefault: instance.Default}
+		return instanceBinding{action: updateInstance, instanceID: instance.Id, currentDefault: instance.Default}
 	}
 	for i := range instances {
 		if instances[i].Id == namespace {
@@ -123,5 +123,5 @@ func resolveRabbitInstance(instances []model.RabbitInstance, namespace, name, am
 			}}
 		}
 	}
-	return instanceBinding{action: registerInstance, id: namespace}
+	return instanceBinding{action: registerInstance, instanceID: namespace}
 }

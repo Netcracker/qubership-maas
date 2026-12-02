@@ -9,12 +9,12 @@ import (
 	maasv1 "github.com/netcracker/qubership-maas/operator/api/v1"
 )
 
-// mapKafkaInstance builds the REST/PostgreSQL model from a claimed CR. Default stays false;
-// the caller copies an existing row's default flag before Update so the DAO accepts it.
-func mapKafkaInstance(cr *maasv1.KafkaInstance, loaded map[string]secretData, id string) (*model.KafkaInstance, error) {
+// mapKafkaCrToInstanceRegistration builds the REST/PostgreSQL registration from a claimed CR.
+// Default stays false; the caller copies an existing row's default flag before Update so the DAO accepts it.
+func mapKafkaCrToInstanceRegistration(cr *maasv1.KafkaInstance, loadedSecretsMap map[string]secretData, instanceID string) (*model.KafkaInstance, error) {
 	protocol := model.KafkaProtocol(cr.Spec.Address.Protocol)
 	instance := &model.KafkaInstance{
-		Id:           id,
+		Id:           instanceID,
 		Default:      false,
 		MaasProtocol: protocol,
 		Addresses:    map[model.KafkaProtocol][]string{protocol: append([]string(nil), cr.Spec.Address.BootstrapServers...)},
@@ -24,67 +24,67 @@ func mapKafkaInstance(cr *maasv1.KafkaInstance, loaded map[string]secretData, id
 		},
 	}
 	if ref := cr.Spec.Address.CaCertSecretRef; ref != nil {
-		cert, err := secretValue(loaded, ref.Name, secretKeyCA)
+		cert, err := secretValue(loadedSecretsMap, ref.Name, secretKeyCA)
 		if err != nil {
 			return nil, err
 		}
 		instance.CACert = cert
 	}
-	admin, err := mapKafkaCredential(cr.Spec.Address, cr.Spec.Credentials.Admin, loaded)
+	admin, err := mapKafkaCredential(cr.Spec.Address, cr.Spec.Credentials.Admin, loadedSecretsMap)
 	if err != nil {
 		return nil, err
 	}
-	clientCred, err := mapKafkaCredential(cr.Spec.Address, cr.Spec.Credentials.Client, loaded)
+	clientCredential, err := mapKafkaCredential(cr.Spec.Address, cr.Spec.Credentials.Client, loadedSecretsMap)
 	if err != nil {
 		return nil, err
 	}
-	if admin != nil || clientCred != nil {
+	if admin != nil || clientCredential != nil {
 		instance.Credentials = map[model.KafkaRole][]model.KafkaCredentials{}
 		if admin != nil {
 			instance.Credentials[model.Admin] = []model.KafkaCredentials{*admin}
 		}
-		if clientCred != nil {
-			instance.Credentials[model.Client] = []model.KafkaCredentials{*clientCred}
+		if clientCredential != nil {
+			instance.Credentials[model.Client] = []model.KafkaCredentials{*clientCredential}
 		}
 	}
 	return instance, nil
 }
 
-func mapKafkaCredential(address maasv1.KafkaAddress, cred maasv1.KafkaCredential, loaded map[string]secretData) (*model.KafkaCredentials, error) {
-	auth, needed := kafkaAuthType(address.Protocol, address.SaslMechanism, cred.ClientCert)
-	if !needed {
+func mapKafkaCredential(address maasv1.KafkaAddress, kafkaCredential maasv1.KafkaCredential, loadedSecretsMap map[string]secretData) (*model.KafkaCredentials, error) {
+	authType, credentialNeeded := kafkaAuthType(address.Protocol, address.SaslMechanism, kafkaCredential.ClientCert)
+	if !credentialNeeded {
 		return nil, nil
 	}
-	if cred.CredentialsSecretRef == nil {
+	if kafkaCredential.CredentialsSecretRef == nil {
 		return nil, &secretError{message: "credentials Secret is required"}
 	}
-	name := cred.CredentialsSecretRef.Name
-	mapped := &model.KafkaCredentials{AuthType: auth}
+	secretName := kafkaCredential.CredentialsSecretRef.Name
+	mappedCredential := &model.KafkaCredentials{AuthType: authType}
 	if address.SaslMechanism != "" {
-		username, err := secretValue(loaded, name, secretKeyUsername)
+		username, err := secretValue(loadedSecretsMap, secretName, secretKeyUsername)
 		if err != nil {
 			return nil, err
 		}
-		password, err := secretValue(loaded, name, secretKeyPassword)
+		password, err := secretValue(loadedSecretsMap, secretName, secretKeyPassword)
 		if err != nil {
 			return nil, err
 		}
-		mapped.Username = username
-		mapped.Password = "plain:" + password
+		mappedCredential.Username = username
+		mappedCredential.Password = "plain:" + password
 	}
-	if cred.ClientCert {
-		key, err := secretValue(loaded, name, secretKeyClientKey)
+	if kafkaCredential.ClientCert {
+		clientKey, err := secretValue(loadedSecretsMap, secretName, secretKeyClientKey)
 		if err != nil {
 			return nil, err
 		}
-		cert, err := secretValue(loaded, name, secretKeyClientCert)
+		clientCertificate, err := secretValue(loadedSecretsMap, secretName, secretKeyClientCert)
 		if err != nil {
 			return nil, err
 		}
-		mapped.ClientKey = key
-		mapped.ClientCert = cert
+		mappedCredential.ClientKey = clientKey
+		mappedCredential.ClientCert = clientCertificate
 	}
-	return mapped, nil
+	return mappedCredential, nil
 }
 
 func kafkaAuthType(protocol, mechanism string, clientCert bool) (model.AuthType, bool) {
@@ -117,20 +117,20 @@ func kafkaAuthType(protocol, mechanism string, clientCert bool) (model.AuthType,
 	}
 }
 
-// mapRabbitInstance builds the REST/PostgreSQL model from a claimed CR. Default stays false;
-// the caller copies an existing row's default flag before Update so the DAO accepts it.
-func mapRabbitInstance(cr *maasv1.RabbitInstance, loaded map[string]secretData, id string) (*model.RabbitInstance, error) {
-	name := cr.Spec.CredentialsSecretRef.Name
-	username, err := secretValue(loaded, name, secretKeyUsername)
+// mapRabbitCrToInstanceRegistration builds the REST/PostgreSQL registration from a claimed CR.
+// Default stays false; the caller copies an existing row's default flag before Update so the DAO accepts it.
+func mapRabbitCrToInstanceRegistration(cr *maasv1.RabbitInstance, loadedSecretsMap map[string]secretData, instanceID string) (*model.RabbitInstance, error) {
+	secretName := cr.Spec.CredentialsSecretRef.Name
+	username, err := secretValue(loadedSecretsMap, secretName, secretKeyUsername)
 	if err != nil {
 		return nil, err
 	}
-	password, err := secretValue(loaded, name, secretKeyPassword)
+	password, err := secretValue(loadedSecretsMap, secretName, secretKeyPassword)
 	if err != nil {
 		return nil, err
 	}
 	return &model.RabbitInstance{
-		Id:       id,
+		Id:       instanceID,
 		ApiUrl:   cr.Spec.ApiURL,
 		AmqpUrl:  cr.Spec.AmqpURL,
 		User:     username,

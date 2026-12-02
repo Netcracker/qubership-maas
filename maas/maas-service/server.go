@@ -220,9 +220,12 @@ func main() {
 	operator.Start(ctx, operator.Config{
 		Enabled:        koanf.Bool("operator.enabled"),
 		CloudNamespace: os.Getenv("CLOUD_NAMESPACE"),
-		Kafka:          kafkaInstanceService,
-		Rabbit:         rabbitInstanceService,
-		ResyncInterval: operator.DurationSetting(koanf.String("maas.instance.resync.interval"), 10*time.Minute),
+		Kafka:                  kafkaInstanceService,
+		Rabbit:                 rabbitInstanceService,
+		ResyncInterval:         operator.DurationSetting(koanf.String("maas.instance.resync.interval"), 10*time.Minute),
+		DefaultKafkaNamespace:  koanf.String("default.kafka.instance"),
+		DefaultRabbitNamespace: koanf.String("default.rabbit.instance"),
+		EventsEnabled:          koanf.Bool("k8s.events.enabled"),
 	})
 
 	serverBind := configloader.GetOrDefaultString("http.server.bind", ":8080")
