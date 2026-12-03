@@ -562,27 +562,32 @@ func (srv *KafkaServiceImpl) DeleteTopics(ctx context.Context, searchReq *model.
 	}
 	response := new(model.TopicDeletionResp)
 
+	if !searchReq.LeaveRealTopicIntact && len(topics) > 0 {
+		if err = srv.helper.DeleteTopics(ctx, topics); err != nil {
+			return nil, utils.LogError(log, ctx, "error deleting kafka topics on broker: %w", err)
+		}
+	}
 	for _, topic := range topics {
-		if err = srv.DeleteTopic(ctx, topic, searchReq.LeaveRealTopicIntact); err != nil {
+		if err = srv.dao.DeleteTopicRegistration(ctx, topic, nil); err != nil {
 			log.ErrorC(ctx, "Error deleting kafka topic %s: %v", topic, err)
 			response.FailedToDelete = append(response.FailedToDelete, model.TopicDeletionError{
 				Topic:   topic.ToResponseDto(),
 				Message: err.Error(),
 			})
-		} else {
-			response.DeletedSuccessfully = append(response.DeletedSuccessfully, *topic.ToResponseDto())
+			continue
 		}
+		response.DeletedSuccessfully = append(response.DeletedSuccessfully, *topic.ToResponseDto())
 	}
 	return response, nil
 }
 
 func (srv *KafkaServiceImpl) DeleteTopic(ctx context.Context, topic *model.TopicRegistration, leaveRealTopicIntact bool) error {
-	return srv.dao.DeleteTopicRegistration(ctx, topic, func(reg *model.TopicRegistration) error {
-		if !leaveRealTopicIntact {
-			return srv.helper.DeleteTopic(ctx, topic)
+	if !leaveRealTopicIntact {
+		if err := srv.helper.DeleteTopic(ctx, topic); err != nil {
+			return err
 		}
-		return nil
-	})
+	}
+	return srv.dao.DeleteTopicRegistration(ctx, topic, nil)
 }
 
 func (srv *KafkaServiceImpl) SyncAllTopicsToKafka(ctx context.Context, namespace string) ([]model.KafkaTopicSyncReport, error) {
