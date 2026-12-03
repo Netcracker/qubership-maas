@@ -1,3 +1,4 @@
+# Path-filtered CI: maas/** changes run the full Go build workflow on pull requests.
 FROM golang:1.27.4@sha256:e65b9442d27a8cbb2fde9128832d75154664528d8ab6b5b6e951800d613cc12a AS build
 
 WORKDIR /app
