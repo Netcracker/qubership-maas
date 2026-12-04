@@ -63,7 +63,9 @@ func sharedRabbitUrlsError(shared []sharedRabbitUrl) error {
 	var b strings.Builder
 	b.WriteString("rabbit_instances: URLs shared by several instances, upgrade stopped:\n")
 	for _, s := range shared {
-		b.WriteString(fmt.Sprintf("  %-8s %s used by instances [%s]\n", s.Column, s.Url, s.Ids))
+		if _, err := fmt.Fprintf(&b, "  %-8s %s used by instances [%s]\n", s.Column, s.Url, s.Ids); err != nil {
+			return err
+		}
 	}
 	b.WriteString("Leave one instance per URL, then restart maas-service.")
 	return errors.New(b.String())
