@@ -30,7 +30,7 @@ rules:
       - rabbitvhosts/status
     verbs: [ get, update, patch ]
   # No Secret rule here: the operator holds NO cluster-wide Secret RBAC. Each namespace with
-  # instance CRs grants get/list/watch on its Secrets through a Role + RoleBinding.
+  # instance CRs grants get on its Secrets through a Role + RoleBinding (see docs/operator_design.md).
   {{- if .Values.K8S_EVENTS_ENABLED }}
   # Events are written to the namespace of the reconciled CR, not to the MaaS namespace.
   - apiGroups: [ "" ]

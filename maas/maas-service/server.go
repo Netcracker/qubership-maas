@@ -29,6 +29,7 @@ import (
 	"github.com/netcracker/qubership-maas/keymanagement"
 	"github.com/netcracker/qubership-maas/monitoring"
 	"github.com/netcracker/qubership-maas/monitoring/discrepancy"
+	"github.com/netcracker/qubership-maas/operator"
 	"github.com/netcracker/qubership-maas/postdeploy"
 	"github.com/netcracker/qubership-maas/router"
 	"github.com/netcracker/qubership-maas/service/auth"
@@ -162,8 +163,12 @@ func main() {
 	)
 
 	controllers := router.ApiControllers{
-		AccountController:               controller.NewAccountController(authService),
-		InstanceController:              controller.NewInstanceController(kafkaInstanceService, rabbitInstanceService, authService),
+		AccountController: controller.NewAccountController(authService),
+		InstanceController: controller.NewInstanceController(kafkaInstanceService, rabbitInstanceService, authService, controller.OperatorSettings{
+			Enabled:               configloader.GetKoanf().Bool("operator.enabled"),
+			DefaultKafkaInstance:  configloader.GetKoanf().String("default.kafka.instance"),
+			DefaultRabbitInstance: configloader.GetKoanf().String("default.rabbit.instance"),
+		}),
 		VHostController:                 controller.NewVHostController(rabbitService, authService),
 		ConfiguratorController:          controller.NewConfiguratorController(configService, authService),
 		GeneralController:               controller.NewGeneralController(cleanupService, authService, auditService),
@@ -210,6 +215,18 @@ func main() {
 	} else {
 		log.InfoC(ctx, "Skip postdeploy actions due to dr mode in on")
 	}
+
+	koanf := configloader.GetKoanf()
+	operator.Start(ctx, operator.Config{
+		Enabled:        koanf.Bool("operator.enabled"),
+		CloudNamespace: os.Getenv("CLOUD_NAMESPACE"),
+		Kafka:                  kafkaInstanceService,
+		Rabbit:                 rabbitInstanceService,
+		ResyncInterval:         operator.DurationSetting(koanf.String("maas.instance.resync.interval"), 10*time.Minute),
+		DefaultKafkaNamespace:  koanf.String("default.kafka.instance"),
+		DefaultRabbitNamespace: koanf.String("default.rabbit.instance"),
+		EventsEnabled:          koanf.Bool("k8s.events.enabled"),
+	})
 
 	serverBind := configloader.GetOrDefaultString("http.server.bind", ":8080")
 	log.InfoC(ctx, "Starting server on %v", serverBind)

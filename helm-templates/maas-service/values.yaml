@@ -33,3 +33,6 @@ MONITORING_ENABLED: true
 OPERATOR_ENABLED: false
 K8S_EVENTS_ENABLED: true
 restrictedEnvironment: false
+# Broker namespace (CR metadata.namespace) that becomes the default. Empty: first registered instance.
+DEFAULT_KAFKA_INSTANCE: ""
+DEFAULT_RABBIT_INSTANCE: ""
