@@ -135,6 +135,6 @@ default false, so `main` stays releasable after every merge.
 
 ## 7. Verify and archive (in the PR that completes section 6)
 
-- [ ] 7.1 Product docs: point operators at `crds/` and chart values; keep HLA for architecture
-- [ ] 7.2 `/opsx:verify` against tasks and specs (no Jira ticket)
-- [ ] 7.3 `/opsx:archive` (sync main specs, move change to archive)
+- [x] 7.1 Product docs: point operators at `crds/` and chart values; keep HLA for architecture
+- [x] 7.2 `/opsx:verify` against tasks and specs (no Jira ticket)
+- [x] 7.3 `/opsx:archive` (sync main specs, move change to archive)

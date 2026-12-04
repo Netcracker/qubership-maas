@@ -213,6 +213,10 @@ kubectl annotate kafkainstance <name> -n <namespace> maas.netcracker.com/refresh
 kubectl annotate rabbitinstance <name> -n <namespace> maas.netcracker.com/refresh="$(date +%s)" --overwrite
 ```
 
+The resync does not write an unchanged, registered custom resource to MaaS again. If the registration was changed
+outside the operator, for example through REST after a downgrade to a MaaS version without the operator, set the
+annotation after upgrading back so the custom resource overwrites the row.
+
 ## Status and troubleshooting
 
 - After a Secret rotation, apply the custom resource immediately with `maas.netcracker.com/refresh`

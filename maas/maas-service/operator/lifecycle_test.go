@@ -104,6 +104,103 @@ func TestDefaultParamDoesNotFlipTheOtherNamespace(t *testing.T) {
 	assert.Equal(t, metav1.ConditionTrue, configured.Status)
 }
 
+func TestDeleteWithoutOwnedRowRemovesFinalizer(t *testing.T) {
+	ctx := context.Background()
+	now := metav1.Now()
+	cr := plaintextKafka("kafka-main", "kafka-infra")
+	cr.Finalizers = []string{instanceFinalizer}
+	cr.DeletionTimestamp = &now
+	cl := instanceClient(cr)
+	svc := mock_instance.NewMockKafkaInstanceService(gomock.NewController(t))
+	svc.EXPECT().GetKafkaInstances(gomock.Any()).Return(&[]model.KafkaInstance{}, nil)
+
+	_, err := (&KafkaReconciler{Client: cl, CloudNamespace: "maas", Kafka: svc}).
+		Reconcile(ctx, request("kafka-infra", "kafka-main"))
+	require.NoError(t, err)
+	err = cl.Get(ctx, types.NamespacedName{Namespace: "kafka-infra", Name: "kafka-main"}, &maasv1.KafkaInstance{})
+	require.True(t, apierrors.IsNotFound(err))
+}
+
+func TestEmptyDefaultParamDoesNotUnsetDefault(t *testing.T) {
+	ctx := context.Background()
+	cl := instanceClient(plaintextKafka("ns-a", "ns-a"), plaintextKafka("ns-b", "ns-b"))
+	svc := mock_instance.NewMockKafkaInstanceService(gomock.NewController(t))
+	svc.EXPECT().GetKafkaInstances(gomock.Any()).Return(&[]model.KafkaInstance{}, nil).AnyTimes()
+	svc.EXPECT().Register(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, inst *model.KafkaInstance) (*model.KafkaInstance, error) {
+		return inst, nil
+	}).AnyTimes()
+	expectKafkaDefault(svc, "ns-a")
+
+	reconciler := &KafkaReconciler{Client: cl, CloudNamespace: "maas", Kafka: svc, ResyncInterval: time.Minute}
+	for _, namespace := range []string{"ns-a", "ns-b"} {
+		_, err := reconciler.Reconcile(ctx, request(namespace, namespace))
+		require.NoError(t, err)
+	}
+
+	stillDefault := &maasv1.KafkaInstance{}
+	require.NoError(t, cl.Get(ctx, types.NamespacedName{Namespace: "ns-a", Name: "ns-a"}, stillDefault))
+	assert.Equal(t, reasonForcedDefault, meta.FindStatusCondition(stillDefault.Status.Conditions, conditionDefault).Reason)
+	other := &maasv1.KafkaInstance{}
+	require.NoError(t, cl.Get(ctx, types.NamespacedName{Namespace: "ns-b", Name: "ns-b"}, other))
+	assert.Equal(t, reasonNotDefault, meta.FindStatusCondition(other.Status.Conditions, conditionDefault).Reason)
+}
+
+func TestSkippedApplyStillAppliesNewDefaultParam(t *testing.T) {
+	ctx := context.Background()
+	cl := instanceClient(plaintextKafka("ns-a", "ns-a"))
+	svc := mock_instance.NewMockKafkaInstanceService(gomock.NewController(t))
+	svc.EXPECT().GetKafkaInstances(gomock.Any()).Return(&[]model.KafkaInstance{}, nil)
+	svc.EXPECT().Register(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, inst *model.KafkaInstance) (*model.KafkaInstance, error) {
+		return inst, nil
+	})
+	svc.EXPECT().GetDefault(gomock.Any()).Return(&model.KafkaInstance{Id: "legacy", Default: true}, nil).Times(2)
+	svc.EXPECT().SetDefault(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, inst *model.KafkaInstance) (*model.KafkaInstance, error) {
+		assert.Equal(t, "ns-a", inst.Id)
+		return inst, nil
+	})
+
+	reconciler := &KafkaReconciler{Client: cl, CloudNamespace: "maas", Kafka: svc, ResyncInterval: time.Minute}
+	_, err := reconciler.Reconcile(ctx, request("ns-a", "ns-a"))
+	require.NoError(t, err)
+
+	reconciler.DefaultKafkaNamespace = "ns-a"
+	_, err = reconciler.Reconcile(ctx, request("ns-a", "ns-a"))
+	require.NoError(t, err)
+	stored := &maasv1.KafkaInstance{}
+	require.NoError(t, cl.Get(ctx, types.NamespacedName{Namespace: "ns-a", Name: "ns-a"}, stored))
+	assert.Equal(t, reasonConfigured, meta.FindStatusCondition(stored.Status.Conditions, conditionDefault).Reason)
+}
+
+func TestEventTypesFollowReasonChanges(t *testing.T) {
+	ctx := context.Background()
+	cr := saslKafka("kafka-main", "kafka-infra")
+	secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "creds", Namespace: "kafka-infra"}, Data: map[string][]byte{secretKeyUsername: []byte("app")}}
+	cl := instanceClient(cr, secret)
+	svc := mock_instance.NewMockKafkaInstanceService(gomock.NewController(t))
+	svc.EXPECT().GetKafkaInstances(gomock.Any()).Return(&[]model.KafkaInstance{}, nil)
+	svc.EXPECT().Register(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, inst *model.KafkaInstance) (*model.KafkaInstance, error) {
+		return inst, nil
+	})
+	expectKafkaDefault(svc, "kafka-infra")
+	events := &eventLog{}
+	reconciler := &KafkaReconciler{Client: cl, CloudNamespace: "maas", Kafka: svc, Recorder: events, ResyncInterval: time.Minute}
+
+	_, err := reconciler.Reconcile(ctx, request("kafka-infra", "kafka-main"))
+	require.Error(t, err)
+	require.NoError(t, cl.Get(ctx, types.NamespacedName{Namespace: "kafka-infra", Name: "creds"}, secret))
+	secret.Data[secretKeyPassword] = []byte("fixed")
+	require.NoError(t, cl.Update(ctx, secret))
+	_, err = reconciler.Reconcile(ctx, request("kafka-infra", "kafka-main"))
+	require.NoError(t, err)
+	_, err = reconciler.Reconcile(ctx, request("kafka-infra", "kafka-main"))
+	require.NoError(t, err)
+
+	assert.Equal(t, []recordedEvent{
+		{eventType: corev1.EventTypeWarning, reason: reasonSecretError},
+		{eventType: corev1.EventTypeNormal, reason: reasonRegistered},
+	}, events.events)
+}
+
 func TestSecretErrorEventEmittedOnce(t *testing.T) {
 	ctx := context.Background()
 	cr := saslKafka("kafka-main", "kafka-infra")

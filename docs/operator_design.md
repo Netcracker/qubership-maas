@@ -230,8 +230,9 @@ restrictedEnvironment: true    # default false
 ### Reconcile
 
 Leader only. Claimed CRs (`operatorNamespace == CLOUD_NAMESPACE`). Secrets are read on every reconcile. Skip apply if
-spec, Secret `resourceVersion`s (vs `status.secretRevisions`) and the refresh annotation are unchanged, `Ready=True`,
-and not a resync.
+spec, Secret `resourceVersion`s (vs `status.secretRevisions`) and the refresh annotation are unchanged and `Ready=True`.
+The resync skips too, so a row changed outside the operator (a downgrade, or a REST write that raced the lock) is
+restored only by the refresh annotation or the next spec or Secret change.
 
 #### When
 
@@ -239,7 +240,7 @@ and not a resync.
 | --------- | ----- |
 | CR create / spec edit / Terminating | Informer Watch `KafkaInstance` / `RabbitInstance` |
 | Refresh annotation | `maas.netcracker.com/refresh` changed (CR Watch). Forces apply now, e.g. after a Secret rotation. Does not bump `generation`. |
-| Periodic resync | `MAAS_INSTANCE_RESYNC_INTERVAL`, default `10m`. Re-read Secrets (picks up rotation), refresh the `Default` condition, retry SecretError. |
+| Periodic resync | `MAAS_INSTANCE_RESYNC_INTERVAL`, default `10m`. Re-read Secrets (picks up rotation), refresh the `Default` condition. An unchanged `Ready=True` CR is not applied again. |
 | Secret data change | **Not a trigger.** No Secret Watch. Seen on the next reconcile from a row above. |
 | Error return | Transient. Workqueue rate limiter (below). |
 

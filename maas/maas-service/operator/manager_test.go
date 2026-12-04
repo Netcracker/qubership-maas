@@ -23,6 +23,7 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/event"
 	"strings"
 )
 
@@ -35,8 +36,30 @@ func TestManagerOptionsLeaderOnly(t *testing.T) {
 	assert.Nil(t, opts.Cache.DefaultNamespaces, "watch stays cluster-wide")
 }
 
-func TestWatchIsNotFilteredOnGeneration(t *testing.T) {
-	assert.Empty(t, instanceWatchPredicates())
+func TestWatchReconcilesSpecAnnotationAndDeleteNotStatus(t *testing.T) {
+	predicates := instanceWatchPredicates()
+	require.Len(t, predicates, 1)
+	filter := predicates[0]
+
+	previous := &maasv1.KafkaInstance{}
+	previous.Generation = 1
+
+	specChanged := previous.DeepCopy()
+	specChanged.Generation = 2
+	assert.True(t, filter.Update(event.UpdateEvent{ObjectOld: previous, ObjectNew: specChanged}))
+
+	annotated := previous.DeepCopy()
+	annotated.Annotations = map[string]string{refreshAnnotation: "1"}
+	assert.True(t, filter.Update(event.UpdateEvent{ObjectOld: previous, ObjectNew: annotated}))
+
+	deleting := previous.DeepCopy()
+	now := metav1.Now()
+	deleting.SetDeletionTimestamp(&now)
+	assert.True(t, filter.Update(event.UpdateEvent{ObjectOld: previous, ObjectNew: deleting}))
+
+	statusOnly := previous.DeepCopy()
+	statusOnly.Status.Phase = phaseSucceeded
+	assert.False(t, filter.Update(event.UpdateEvent{ObjectOld: previous, ObjectNew: statusOnly}))
 }
 
 func TestStartDisabledStartsNothing(t *testing.T) {

@@ -11,7 +11,9 @@ Entities can be created via declarative configuration or REST API. MaaS also sup
 deployments. It persists state in PostgreSQL and returns broker connection metadata/credentials to clients — it does
 **not** proxy traffic to brokers.
 
-Applications talk to MaaS through **maas-agent** (security proxy) with M2M tokens, not directly.
+Applications can reach MaaS through maas-agent. Auth mode is `M2M_AUTH_MODE`: legacy
+(Basic only, chart default), hybrid, or k8s. An unsupported value aborts startup. Do not
+reintroduce `KUBERNETES_M2M_ENABLED`. Kubernetes token audience is `KUBERNETES_M2M_AUDIENCE`.
 
 Module path: `github.com/netcracker/qubership-maas`
 
@@ -122,6 +124,13 @@ Team path for larger changes: Jira → `/opsx-propose` artifacts → SPEC PR →
 Cursor commands (filename form `/opsx-propose`): explore, propose, apply, update, verify, archive, sync. They live in
 `.cursor/commands/`. After Node is available, `npx @fission-ai/openspec init` / `update` can refresh generated tool
 files; do not hand-edit a vendored CLI copy.
+
+## Troubleshooting
+
+For 403/502, missing broker registration, unhealthy Kafka or Rabbit, topic or vhost drift,
+instance recovery, Cloud-Core validation, or DR standby, follow
+`.cursor/rules/troubleshoot-maas.mdc` and the `troubleshoot-maas` skill. Do not hand-edit the
+skill copies independently; the sync workflow is the source of alignment.
 
 ## Git workflow (strict)
 

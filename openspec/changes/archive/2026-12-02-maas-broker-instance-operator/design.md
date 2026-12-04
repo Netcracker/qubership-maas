@@ -202,5 +202,6 @@ annotation). Resync claimed CRs every 10m.
   version keeps serving) until ops fix the rows named in the error.
 - REST lock race (accepted): the controller reads `cr_namespace`, then the DAO writes in a separate transaction,
   so a REST Update/Unregister can land just after a CR adopts the row. Rare (REST change and adopt at the same moment)
-  and the next reconcile restores the row from the CR. Closing it means checking ownership in the DAO transaction
+  and the refresh annotation on the CR restores the row (the resync skips an unchanged `Ready=True` CR). Closing it
+  means checking ownership in the DAO transaction
   (`SELECT … FOR UPDATE`).

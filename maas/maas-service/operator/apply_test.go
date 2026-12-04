@@ -206,6 +206,72 @@ func TestApplySkipThenRefreshThenRotation(t *testing.T) {
 	assert.Equal(t, "plain:two", instances[0].Credentials[model.Client][0].Password)
 }
 
+func TestApplyStallStampsAndRetryableErrorDoesNot(t *testing.T) {
+	ctx := context.Background()
+	stalledCR := plaintextKafka("other", "kafka-infra")
+	stalledCR.Generation = 3
+	cl := instanceClient(stalledCR)
+	svc := mock_instance.NewMockKafkaInstanceService(gomock.NewController(t))
+	svc.EXPECT().GetKafkaInstances(gomock.Any()).Return(&[]model.KafkaInstance{{Id: "kept", CRNamespace: "kafka-infra", CRName: "main"}}, nil)
+	_, err := (&KafkaReconciler{Client: cl, CloudNamespace: "maas", Kafka: svc}).Reconcile(ctx, request("kafka-infra", "other"))
+	require.NoError(t, err)
+	stored := &maasv1.KafkaInstance{}
+	require.NoError(t, cl.Get(ctx, types.NamespacedName{Namespace: "kafka-infra", Name: "other"}, stored))
+	assert.Equal(t, int64(3), stored.Status.ObservedGeneration)
+
+	failingCR := plaintextKafka("kafka-main", "kafka-infra")
+	failingCR.Generation = 3
+	cl = instanceClient(failingCR)
+	svc = mock_instance.NewMockKafkaInstanceService(gomock.NewController(t))
+	svc.EXPECT().GetKafkaInstances(gomock.Any()).Return(&[]model.KafkaInstance{}, nil)
+	svc.EXPECT().Register(gomock.Any(), gomock.Any()).Return(nil, fmt.Errorf("unable to check health of instance: %w", msg.BadRequest))
+	_, err = (&KafkaReconciler{Client: cl, CloudNamespace: "maas", Kafka: svc}).Reconcile(ctx, request("kafka-infra", "kafka-main"))
+	require.Error(t, err)
+	require.NoError(t, cl.Get(ctx, types.NamespacedName{Namespace: "kafka-infra", Name: "kafka-main"}, stored))
+	assert.Zero(t, stored.Status.ObservedGeneration)
+	assert.Empty(t, stored.Status.SecretRevisions)
+}
+
+func TestApplyRegistersRabbit(t *testing.T) {
+	ctx := context.Background()
+	cr := &maasv1.RabbitInstance{
+		ObjectMeta: metav1.ObjectMeta{Name: "main", Namespace: "rabbit-infra"},
+		Spec: maasv1.RabbitInstanceSpec{
+			OperatorNamespace:    "maas",
+			ApiURL:               "http://rabbit:15672",
+			AmqpURL:              "amqp://rabbit:5672",
+			CredentialsSecretRef: maasv1.SecretNameRef{Name: "rabbit"},
+		},
+	}
+	secret := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: "rabbit", Namespace: "rabbit-infra"},
+		Data:       map[string][]byte{secretKeyUsername: []byte("guest"), secretKeyPassword: []byte("guest-secret")},
+	}
+	cl := instanceClient(cr, secret)
+	svc := mock_instance.NewMockRabbitInstanceService(gomock.NewController(t))
+	svc.EXPECT().GetRabbitInstances(gomock.Any()).Return(&[]model.RabbitInstance{}, nil)
+	svc.EXPECT().Register(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, inst *model.RabbitInstance) (*model.RabbitInstance, error) {
+		assert.Equal(t, "rabbit-infra", inst.Id)
+		assert.Equal(t, "guest", inst.User)
+		assert.Equal(t, "rabbit-infra", inst.CRNamespace)
+		return inst, nil
+	})
+	svc.EXPECT().GetDefault(gomock.Any()).Return(&model.RabbitInstance{Id: "rabbit-infra", Default: true}, nil)
+
+	result, err := (&RabbitReconciler{Client: cl, CloudNamespace: "maas", Rabbit: svc, ResyncInterval: time.Minute}).
+		Reconcile(ctx, request("rabbit-infra", "main"))
+	require.NoError(t, err)
+	assert.Equal(t, time.Minute, result.RequeueAfter)
+
+	stored := &maasv1.RabbitInstance{}
+	require.NoError(t, cl.Get(ctx, types.NamespacedName{Namespace: "rabbit-infra", Name: "main"}, stored))
+	assert.Equal(t, "rabbit-infra", stored.Status.Alias)
+	assert.Equal(t, reasonRegistered, meta.FindStatusCondition(stored.Status.Conditions, conditionReady).Reason)
+	assert.Equal(t, reasonForcedDefault, meta.FindStatusCondition(stored.Status.Conditions, conditionDefault).Reason)
+	assert.Contains(t, stored.Finalizers, instanceFinalizer)
+	assert.NotEmpty(t, stored.Status.SecretRevisions["rabbit"])
+}
+
 func TestApplyConflictMapsToInvalidSpec(t *testing.T) {
 	decision := failureDecision(fmt.Errorf("constraint violation: addresses already used: %w", msg.Conflict))
 	assert.Equal(t, reasonInvalidSpec, decision.reason)

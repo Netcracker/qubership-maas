@@ -10,13 +10,28 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller"
+	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 )
 
-// instanceWatchPredicates is empty on purpose. A GenerationChangedPredicate would drop
-// the maas.netcracker.com/refresh annotation, which does not bump metadata.generation.
+// instanceWatchPredicates reconciles a spec change, the refresh annotation, and the
+// start of deletion. A status-only update is ignored, so a stall or a retryable error
+// is not reconciled again until the spec or maas.netcracker.com/refresh changes.
 func instanceWatchPredicates() []predicate.Predicate {
-	return nil
+	return []predicate.Predicate{
+		predicate.Or(
+			predicate.GenerationChangedPredicate{},
+			predicate.AnnotationChangedPredicate{},
+			predicate.Funcs{UpdateFunc: deletionStarted},
+		),
+	}
+}
+
+func deletionStarted(e event.UpdateEvent) bool {
+	if e.ObjectOld == nil || e.ObjectNew == nil {
+		return false
+	}
+	return e.ObjectOld.GetDeletionTimestamp().IsZero() && !e.ObjectNew.GetDeletionTimestamp().IsZero()
 }
 
 // KafkaReconciler watches KafkaInstance cluster-wide and registers or updates the PostgreSQL row.
@@ -43,7 +58,7 @@ func (r *KafkaReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 	return r.apply(ctx, &instance)
 }
 
-// SetupWithManager watches every namespace. No generation predicate, so a refresh annotation enqueues a reconcile.
+// SetupWithManager watches every namespace with instanceWatchPredicates.
 func (r *KafkaReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return completeInstanceWatch(mgr, &maasv1.KafkaInstance{}, r, r.RateLimiter)
 }
@@ -72,7 +87,7 @@ func (r *RabbitReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 	return r.apply(ctx, &instance)
 }
 
-// SetupWithManager watches every namespace. No generation predicate, so a refresh annotation enqueues a reconcile.
+// SetupWithManager watches every namespace with instanceWatchPredicates.
 func (r *RabbitReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return completeInstanceWatch(mgr, &maasv1.RabbitInstance{}, r, r.RateLimiter)
 }

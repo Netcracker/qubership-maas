@@ -136,4 +136,58 @@ func TestResolveKafkaNameAndURL(t *testing.T) {
 	fresh := resolveKafkaInstance(nil, "kafka-infra", "main", kafkaHostKey([]string{"kafka:9092"}))
 	assert.Equal(t, registerInstance, fresh.action)
 	assert.Equal(t, "kafka-infra", fresh.instanceID)
+
+	takenID := []model.KafkaInstance{{
+		Id:        "kafka-infra",
+		Addresses: map[model.KafkaProtocol][]string{model.Plaintext: {"legacy:9092"}},
+	}}
+	duplicateID := resolveKafkaInstance(takenID, "kafka-infra", "main", kafkaHostKey([]string{"kafka:9092"}))
+	require.NotNil(t, duplicateID.failure)
+	assert.Equal(t, reasonDuplicateInstanceName, duplicateID.failure.reason)
+}
+
+func TestKafkaHostKeyIgnoresPortOrderAndCase(t *testing.T) {
+	assert.Equal(t, kafkaHostKey([]string{"B:9092", "a:9093"}), kafkaHostKey([]string{"b:1", "A"}))
+	assert.Equal(t, kafkaHostKey([]string{"a:9092"}), kafkaInstanceHostKey(map[model.KafkaProtocol][]string{model.SaslSsl: {"a:9093"}}))
+	assert.NotEqual(t, kafkaHostKey([]string{"a:9092"}), kafkaHostKey([]string{"a:9092", "b:9092"}))
+
+	subset := []model.KafkaInstance{{
+		Id:        "two-brokers",
+		Addresses: map[model.KafkaProtocol][]string{model.Plaintext: {"a:9092", "b:9092"}},
+	}}
+	noAdopt := resolveKafkaInstance(subset, "kafka-infra", "main", kafkaHostKey([]string{"a:9092"}))
+	assert.Equal(t, registerInstance, noAdopt.action)
+	assert.Equal(t, "kafka-infra", noAdopt.instanceID)
+}
+
+func TestResolveRabbitNameAndURL(t *testing.T) {
+	owned := []model.RabbitInstance{{Id: "kept", CRNamespace: "rabbit-infra", CRName: "main", AmqpUrl: "amqp://old:5672", Default: true}}
+	update := resolveRabbitInstance(owned, "rabbit-infra", "main", rabbitURLKey("amqp://new:5672"))
+	assert.Equal(t, updateInstance, update.action)
+	assert.Equal(t, "kept", update.instanceID)
+	assert.True(t, update.currentDefault)
+
+	otherName := resolveRabbitInstance(owned, "rabbit-infra", "other", rabbitURLKey("amqp://new:5672"))
+	require.NotNil(t, otherName.failure)
+	assert.Equal(t, reasonDuplicateNamespace, otherName.failure.reason)
+
+	unmanaged := []model.RabbitInstance{{Id: "customer-rabbit", AmqpUrl: "amqp://rabbit:5672/"}}
+	adopt := resolveRabbitInstance(unmanaged, "team-foo", "team-foo", rabbitURLKey(" amqp://rabbit:5672 "))
+	assert.Equal(t, updateInstance, adopt.action)
+	assert.Equal(t, "customer-rabbit", adopt.instanceID)
+
+	claimed := []model.RabbitInstance{{Id: "other", CRNamespace: "rabbit-infra", CRName: "main", AmqpUrl: "amqp://rabbit:5672"}}
+	deny := resolveRabbitInstance(claimed, "team-foo", "team-foo", rabbitURLKey("amqp://rabbit:5672"))
+	require.NotNil(t, deny.failure)
+	assert.Equal(t, reasonInvalidSpec, deny.failure.reason)
+	assert.Contains(t, deny.failure.message, "amqp://rabbit:5672")
+
+	takenID := []model.RabbitInstance{{Id: "rabbit-infra", AmqpUrl: "amqp://legacy:5672"}}
+	duplicateID := resolveRabbitInstance(takenID, "rabbit-infra", "main", rabbitURLKey("amqp://rabbit:5672"))
+	require.NotNil(t, duplicateID.failure)
+	assert.Equal(t, reasonDuplicateInstanceName, duplicateID.failure.reason)
+
+	fresh := resolveRabbitInstance(nil, "rabbit-infra", "main", rabbitURLKey("amqp://rabbit:5672"))
+	assert.Equal(t, registerInstance, fresh.action)
+	assert.Equal(t, "rabbit-infra", fresh.instanceID)
 }

@@ -58,13 +58,14 @@ change.
 
 The leader SHALL reconcile each claimed instance CR on interval `MAAS_INSTANCE_RESYNC_INTERVAL` (default 10m) even when
 spec and Secrets did not change. The resync SHALL re-read Secrets; it is how rotated credentials arrive without a
-manual step. An unparsable or non-positive interval SHALL be logged and the default used.
+manual step. An unparsable or non-positive interval SHALL be logged and the default used. The resync SHALL NOT apply
+an unchanged `Ready=True` CR again; a row changed outside the operator is restored with the refresh annotation.
 
 #### Scenario: Skip apply
 
-- GIVEN spec, Secret `resourceVersion`s and the refresh annotation unchanged, `Ready=True`, and this is not a resync
-- WHEN a CR Watch event fires
-- THEN ProcessCR SHALL skip apply and keep status
+- GIVEN spec, Secret `resourceVersion`s and the refresh annotation unchanged, and `Ready=True`
+- WHEN a CR Watch event fires or the resync runs
+- THEN ProcessCR SHALL skip apply, keep status, and refresh only the `Default` condition
 
 ### Requirement: Refresh annotation
 
