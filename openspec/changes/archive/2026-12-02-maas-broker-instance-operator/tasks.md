@@ -54,14 +54,16 @@ default false, so `main` stays releasable after every merge.
 ## 4. Operator skeleton (watch and claim, no writes to MaaS)
 
 - [x] 4.1 Add `sigs.k8s.io/controller-runtime` (with client-go); `go mod tidy` and `go mod vendor`
-- [x] 4.2 Go CR types for `KafkaInstance` / `RabbitInstance` (`operator/api/v1` package), registered in a runtime scheme. The
+- [x] 4.2 Go CR types for `KafkaInstance` / `RabbitInstance` (`operator/api/v1`), registered in runtime scheme.
+      The
       types are the source of the CRD schema: `+kubebuilder` markers carry descriptions, CEL rules, enums, short names,
       printer columns, selectable fields, and the status subresource. One `spec.address` (`KafkaAddress`: `protocol`
       enum, `saslMechanism`, `bootstrapServers`, `caCertSecretRef`). One `KafkaCredential` struct for both `admin` and
       `client` (`clientCert`, `credentialsSecretRef`); no `maasProtocol`, no `deletionPolicy`. Secret refs are
       `SecretNameRef {name}` only, shared by Kafka, Rabbit, and CA. Rabbit `apiURL` / `amqpURL`. `DEFAULT` printer
       column from the `Default` condition, no `isDefault`. Status as a shared `OperatorStatus` with
-      `[]metav1.Condition`, plus `alias` (PostgreSQL instance id) and an `ALIAS` printer column. CEL from design.md: `saslMechanism` / `clientCert` / `credentialsSecretRef` per
+      `[]metav1.Condition`, plus `alias` (PostgreSQL instance id) and an `ALIAS` printer column. CEL from design.md:
+      `saslMechanism` / `clientCert` / `credentialsSecretRef` per
       `address.protocol`, admin and client both need a Secret or neither, and the client library compatibility rules
       (no `saslMechanism` on `PLAINTEXT`; reject `SASL_SSL` + `PLAIN` without `clientCert`,
       TLS without `caCertSecretRef`), each message naming the form that works. The top-level description says new
@@ -98,8 +100,8 @@ default false, so `main` stays releasable after every merge.
       (including URL change). Other CR name in that namespace → `DuplicateNamespace`. Else find the row by Kafka host
       set
       or Rabbit AMQP URL (set compare, ignore order). No row → Register `id` = namespace. Else if that row is already
-      CR-owned → `InvalidSpec`. Else adopt: keep id, set `cr_namespace` (and `cr_name`). Do not compare host DNS to the
-      CR namespace. Never rename an id. Empty `cr_namespace` is not a match. `MAAS_*_INSTANCE_BODY` stays and registers
+      CR-owned → `InvalidSpec`. Else adopt: keep id, set `cr_namespace` (and `cr_name`). Do not compare host DNS to CR
+      namespace. Never rename an id. Empty `cr_namespace` is not a match. `MAAS_*_INSTANCE_BODY` stays and registers
       first; adopt of that row keeps its id (designators keep using it via `status.alias`).
 - [x] 5.5 Register or Update through InstanceService chosen by URL / host set; `HealthCheckFailed` keeps a previous
       good row;

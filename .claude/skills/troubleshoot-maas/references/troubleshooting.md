@@ -310,7 +310,7 @@ stays empty.
 these reasons. Details:
 [KafkaInstance and RabbitInstance CRs][docs-broker-crs].
 
-[docs-broker-crs]: https://github.com/Netcracker/qubership-maas/blob/main/docs/broker_instance_crs.md
+[docs-broker-crs]: ../../../../docs/broker_instance_crs.md
 [docs-rest-api]: https://github.com/Netcracker/qubership-maas/blob/main/docs/rest_api.md
 [docs-security]: https://github.com/Netcracker/qubership-maas/blob/main/README.md#security-model
 [docs-architecture]: https://github.com/Netcracker/qubership-maas/blob/main/README.md#architecture

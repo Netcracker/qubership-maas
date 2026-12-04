@@ -1,10 +1,12 @@
-FROM ghcr.io/netcracker/qubership-core-base:alpine-2.5.9@sha256:ab860790e4ecce56f8df673495cd5745ce587fffa7d7eb210d6d098563ccb26d
+FROM ghcr.io/netcracker/qubership-core-base:alpine-2.6.1@sha256:7be670fc57c243195c63597106413e1b0365381c2d186a71cb6d12fcffc2278b
 LABEL maintainer="qubership"
 
 ADD ./install /tmp/
 
 USER root
-RUN chmod +x /tmp/install.sh && /tmp/install.sh
+RUN echo "https://dl-cdn.alpinelinux.org/alpine/edge/main" > /etc/apk/repositories \
+    && echo "https://dl-cdn.alpinelinux.org/alpine/edge/community" >> /etc/apk/repositories \
+    && chmod +x /tmp/install.sh && /tmp/install.sh
 USER 1000
 
 ENTRYPOINT ["/validation.sh"]

@@ -2,7 +2,8 @@
 
 ## Purpose
 
-KafkaInstance and RabbitInstance behavior: mapping, status, defaults, REST lock, and delete. The custom resource is desired connection config. PostgreSQL remains the runtime store.
+KafkaInstance and RabbitInstance behavior: mapping, status, defaults, REST lock, and delete. The custom resource is
+desired connection config. PostgreSQL remains the runtime store.
 
 ## Requirements
 

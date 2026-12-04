@@ -19,8 +19,11 @@ var log = logging.GetLogger("kafka-helper")
 
 var ErrTopicDeletionDisabled = errors.New("kafka: topic deletion is disabled ('delete.topic.enable' is unset in kafka server properties)")
 var ErrInvalidDeleteRequest = errors.New("kafka: received INVALID_REQUEST response from kafka, make sure that 'delete.topic.enable' is set to true")
+var ErrTopicsStillPresent = errors.New("kafka: topics still present")
 var ErrSettingsAreNotUpdated = errors.New("kafka: topic settings are not updated (possibly the new values resulted in the same settings as were before changes)")
 var ErrInvalidPartitionsUpdate = errors.New("kafka: number of partitions for topic is bigger than actual")
+
+const defaultTopicDeletionTimeout = 3 * time.Minute
 
 var createMethodMetric = newMetricCounter("createTopic")
 var deleteMethodMetric = newMetricCounter("deleteTopic")
@@ -44,13 +47,22 @@ func CreateKafkaHelper(ctx context.Context) Helper {
 		log.PanicC(ctx, "wrong parameter value for 'kafka.client.timeout': '%v'. It should have time format, for example '10s'", topicClientTimeoutStr)
 	}
 
-	return NewHelperImpl(clientTimeout)
+	topicDeletionTimeout := defaultTopicDeletionTimeout
+	if topicDeletionTimeoutStr := configloader.GetKoanf().String("kafka.topic.deletion.timeout"); topicDeletionTimeoutStr != "" {
+		topicDeletionTimeout, err = time.ParseDuration(topicDeletionTimeoutStr)
+		if err != nil {
+			log.PanicC(ctx, "wrong parameter value for 'kafka.topic.deletion.timeout': '%v'. It should have time format, for example '3m'", topicDeletionTimeoutStr)
+		}
+	}
+
+	return NewHelperImpl(clientTimeout, topicDeletionTimeout)
 }
 
 //go:generate mockgen -source=helper.go -destination=mock/helper.go
 type Helper interface {
 	CreateTopic(ctx context.Context, topic *model.TopicRegistration) (*model.TopicRegistrationRespDto, error)
 	DeleteTopic(ctx context.Context, topic *model.TopicRegistration) error
+	DeleteTopics(ctx context.Context, topics []*model.TopicRegistration) error
 	UpdateTopicSettings(ctx context.Context, topic *model.TopicRegistrationRespDto) error
 	GetTopicSettings(ctx context.Context, topic *model.TopicRegistrationRespDto) error
 	GetExistingTopics(ctx context.Context, instance *model.KafkaInstance, topicNames []string) (map[string]bool, error)
@@ -61,12 +73,20 @@ type Helper interface {
 }
 
 type HelperImpl struct {
-	KafkaClientTimeout time.Duration
-	client             SaramaClient
+	KafkaClientTimeout   time.Duration
+	TopicDeletionTimeout time.Duration
+	client               SaramaClient
 }
 
-func NewHelperImpl(kafkaClientTimeout time.Duration) *HelperImpl {
-	return &HelperImpl{KafkaClientTimeout: kafkaClientTimeout, client: &SaramaClientImpl{}}
+func NewHelperImpl(kafkaClientTimeout, topicDeletionTimeout time.Duration) *HelperImpl {
+	if topicDeletionTimeout <= 0 {
+		topicDeletionTimeout = defaultTopicDeletionTimeout
+	}
+	return &HelperImpl{
+		KafkaClientTimeout:   kafkaClientTimeout,
+		TopicDeletionTimeout: topicDeletionTimeout,
+		client:               &SaramaClientImpl{},
+	}
 }
 
 func (helper HelperImpl) CheckHealth(ctx context.Context, kafkaInstance *model.KafkaInstance) (ret error) {
@@ -150,51 +170,132 @@ func (helper *HelperImpl) CreateTopic(ctx context.Context, topic *model.TopicReg
 }
 
 func (helper *HelperImpl) DeleteTopic(ctx context.Context, topic *model.TopicRegistration) error {
-	return measureTime(deleteMethodMetric, func() error {
-		if topic.ExternallyManaged {
-			log.InfoC(ctx, "Topic `%v' is externally managed, skip deletion", topic.Topic)
-			return nil
-		}
-		admin, err := helper.createClusterAdmin(ctx, topic.InstanceRef)
-		if err != nil {
-			return err
-		}
-		defer func() {
-			if err := admin.Close(); err != nil {
-				log.WarnC(ctx, "Failed to close kafka admin client for topic %s in instance %s: %v", topic.Topic, topic.Instance, err)
-			}
-		}()
-		log.InfoC(ctx, "Try delete topic: `%v'", topic.Topic)
+	return helper.DeleteTopics(ctx, []*model.TopicRegistration{topic})
+}
 
+// DeleteTopics deletes topics on their Kafka instances. One admin client is used per instance.
+// A single topic is a list of one. Externally managed topics are skipped.
+// A topic already absent on the broker is success. The first delete, describe, or confirmation
+// error is returned and the rest of that instance is not processed.
+func (helper *HelperImpl) DeleteTopics(ctx context.Context, topics []*model.TopicRegistration) error {
+	if len(topics) == 0 {
+		return nil
+	}
+	var deleteErr error
+	_ = measureTime(deleteMethodMetric, func() error {
+		grouped := make(map[string][]*model.TopicRegistration)
+		var instanceIDs []string
+		for _, topic := range topics {
+			if topic.ExternallyManaged {
+				log.InfoC(ctx, "Topic `%v' is externally managed, skip deletion", topic.Topic)
+				continue
+			}
+			if _, found := grouped[topic.Instance]; !found {
+				instanceIDs = append(instanceIDs, topic.Instance)
+			}
+			grouped[topic.Instance] = append(grouped[topic.Instance], topic)
+		}
+		for _, instanceID := range instanceIDs {
+			if err := helper.deleteAndConfirmOnInstance(ctx, grouped[instanceID]); err != nil {
+				deleteErr = err
+				return nil
+			}
+		}
+		return nil
+	})
+	return deleteErr
+}
+
+func (helper *HelperImpl) deleteAndConfirmOnInstance(ctx context.Context, topics []*model.TopicRegistration) error {
+	instance := topics[0].InstanceRef
+	admin, err := helper.createClusterAdmin(ctx, instance)
+	if err != nil {
+		return fmt.Errorf("kafka admin client for instance %s: %w", instance.Id, err)
+	}
+	defer func() {
+		if err := admin.Close(); err != nil {
+			log.WarnC(ctx, "Failed to close kafka admin client for instance %s: %v", instance.Id, err)
+		}
+	}()
+
+	if _, err := helper.deleteTopicsOnInstance(ctx, admin, topics); err != nil {
+		return err
+	}
+	return helper.checkingDeletion(ctx, admin, topics)
+}
+
+func (helper *HelperImpl) deleteTopicsOnInstance(ctx context.Context, admin sarama.ClusterAdmin, topics []*model.TopicRegistration) (*model.TopicRegistration, error) {
+	for _, topic := range topics {
+		log.InfoC(ctx, "Try delete topic: `%v'", topic.Topic)
 		if err := admin.DeleteTopic(topic.Topic); err != nil {
 			log.ErrorC(ctx, "Failed to delete kafka topic %s in instance %s: %v", topic.Topic, topic.Instance, err)
 			switch { // proxying sarama errors so other MaaS packages do not depend on sarama kafka client
-			case errors.Is(err, sarama.ErrTopicDeletionDisabled):
-				return ErrTopicDeletionDisabled
-			case errors.Is(err, sarama.ErrInvalidRequest):
-				return ErrInvalidDeleteRequest
 			case errors.Is(err, sarama.ErrUnknownTopicOrPartition):
 				log.Warnf("Topic %s is not found in broker %v, bu topic was deleted from database. Continue processing delete request.", topic.Topic, topic.InstanceRef.Addresses)
-				return nil
+				continue
+			case errors.Is(err, sarama.ErrTopicDeletionDisabled):
+				return topic, ErrTopicDeletionDisabled
+			case errors.Is(err, sarama.ErrInvalidRequest):
+				return topic, ErrInvalidDeleteRequest
 			default:
-				return fmt.Errorf("unexepcted error during topic deletion: %w", err)
+				return topic, fmt.Errorf("unexepcted error during topic deletion: %w", err)
 			}
 		}
+	}
+	return nil, nil
+}
 
-		return utils.Retry(ctx, 30*time.Second, 1*time.Second, func(ctx context.Context) error {
-			result, err := admin.DescribeTopics([]string{topic.Topic})
-			if err != nil {
-				return err
-			}
-			for _, desc := range result {
-				if errors.Is(desc.Err, sarama.ErrUnknownTopicOrPartition) {
-					log.InfoC(ctx, "Kafka topic %s has been successfully deleted in instance %s", topic.Topic, topic.Instance)
-					return nil
-				}
-			}
-			return fmt.Errorf("topic deletion timed out: %v", topic.Topic)
-		})
-	})
+// checkingDeletion waits until every topic in the batch is gone from broker metadata.
+// A DescribeTopics error is returned immediately. The wait is cancelled when the timeout elapses.
+func (helper *HelperImpl) checkingDeletion(ctx context.Context, admin sarama.ClusterAdmin, topics []*model.TopicRegistration) error {
+	ctx, cancel := context.WithTimeout(ctx, helper.TopicDeletionTimeout)
+	defer cancel()
+	for {
+		err := topicsDeletionConfirmed(ctx, admin, topics)
+		if err == nil {
+			return nil
+		}
+		if !errors.Is(err, ErrTopicsStillPresent) {
+			return err
+		}
+		timer := time.NewTimer(time.Second)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return fmt.Errorf("topic deletion timed out: %w", err)
+		case <-timer.C:
+		}
+	}
+}
+
+func topicsDeletionConfirmed(ctx context.Context, admin sarama.ClusterAdmin, topics []*model.TopicRegistration) error {
+	topicNames := make([]string, len(topics))
+	for i, topic := range topics {
+		topicNames[i] = topic.Topic
+	}
+	result, err := admin.DescribeTopics(topicNames)
+	if err != nil {
+		return err
+	}
+	gone := make(map[string]bool, len(result))
+	for _, desc := range result {
+		if errors.Is(desc.Err, sarama.ErrUnknownTopicOrPartition) {
+			gone[desc.Name] = true
+		}
+	}
+	var still []string
+	for _, topicName := range topicNames {
+		if !gone[topicName] {
+			still = append(still, topicName)
+		}
+	}
+	if len(still) > 0 {
+		return fmt.Errorf("%w: %v", ErrTopicsStillPresent, still)
+	}
+	for _, topicName := range topicNames {
+		log.InfoC(ctx, "Kafka topic %s has been successfully deleted", topicName)
+	}
+	return nil
 }
 
 func (helper *HelperImpl) UpdateTopicSettings(ctx context.Context, topic *model.TopicRegistrationRespDto) error {
@@ -656,7 +757,7 @@ func (helper *HelperImpl) bulkEnrichTopicSettings(ctx context.Context, kafkaInst
 }
 
 func IsInstanceAvailable(kafkaInstance *model.KafkaInstance) error {
-	healthChecker := NewInstanceHealthChecker(*kafkaInstance, NewHelperImpl(10*time.Second))
+	healthChecker := NewInstanceHealthChecker(*kafkaInstance, NewHelperImpl(10*time.Second, defaultTopicDeletionTimeout))
 	return healthChecker.IsAvailable()
 }
 
@@ -777,7 +878,6 @@ func newMetricCounter(methodName string) prometheus.Histogram {
 	}
 	return metric
 }
-
 
 func measureTime(m prometheus.Histogram, f func() error) error {
 	_, err := measureTimeValue(m, func() (any, error) { return nil, f() })

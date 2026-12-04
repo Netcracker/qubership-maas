@@ -26,7 +26,9 @@ func TestInstanceOperatorMigrations(t *testing.T) {
 	testharness.WithNewTestDatabase(t, func(tdb *testharness.TestDatabase) {
 		migrationCipherKey = configloader.GetKoanf().MustString("db.cipher.key")
 		dbPg := connect(tdb)
-		defer dbPg.Close()
+		t.Cleanup(func() {
+			require.NoError(t, dbPg.Close())
+		})
 
 		_, _, err := migrations.Run(dbPg, "init")
 		require.NoError(t, err)

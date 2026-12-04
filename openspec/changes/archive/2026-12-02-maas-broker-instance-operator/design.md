@@ -1,6 +1,6 @@
 # Design: MaaS broker-instance operator
 
-Architecture diagrams, CRD YAML, and mermaid stay in [docs/operator_design.md](../../../docs/operator_design.md). This
+Architecture diagrams, CRD YAML, and mermaid stay in [docs/operator_design.md](../../../../docs/operator_design.md). This
 file is the decision record.
 
 ## Technical approach

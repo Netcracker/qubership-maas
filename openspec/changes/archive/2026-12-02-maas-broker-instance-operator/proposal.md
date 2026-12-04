@@ -37,7 +37,7 @@ does not proxy broker traffic.
 
 ## Approach
 
-Distill agreed behavior from [docs/operator_design.md](../../../docs/operator_design.md) into this change's delta specs.
+Distill agreed behavior from [docs/operator_design.md](../../../../docs/operator_design.md) into this change's delta specs.
 Keep that document as architecture (diagrams, CRD sketch); link it instead of pasting mermaid or CRD YAML into spec.md.
 This is a large cross-module change: separate SPEC PR first, implement only after it merges, then `/opsx:verify` and
 archive in the completing Code PR.
@@ -60,6 +60,6 @@ Copy these into Jira AC before archive.
 
 ## Links
 
-- Architecture: [docs/operator_design.md](../../../docs/operator_design.md)
-- Alternatives / Lease: [docs/operator_design_notes.md](../../../docs/operator_design_notes.md)
-- Existing REST instance APIs: [docs/rest_api.md](../../../docs/rest_api.md)
+- Architecture: [docs/operator_design.md](../../../../docs/operator_design.md)
+- Alternatives / Lease: [docs/operator_design_notes.md](../../../../docs/operator_design_notes.md)
+- Existing REST instance APIs: [docs/rest_api.md](../../../../docs/rest_api.md)
