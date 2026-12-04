@@ -19,7 +19,7 @@ Module path: `github.com/netcracker/qubership-maas`
 
 ## Tech stack
 
-- **Language:** Go 1.26.5
+- **Language:** Go 1.27.1 or newer (minimum in `maas/maas-service/go.mod`; local installs and CI must be ≥ that line)
 - **HTTP:** Fiber v3 (`github.com/gofiber/fiber/v3`)
 - **DB:** PostgreSQL (`go-pg`, `pgx`), SQLite for some tests
 - **Kafka client:** IBM Sarama
@@ -93,7 +93,8 @@ matching that module path locally.
 ## Code style & conventions
 
 - Prefer small, focused changes; match existing package layout (`controller` / `service` / `dao` / `model`).
-- Keep Go version in sync: `go.mod` (`go 1.26.5`) and `maas/Dockerfile` builder image.
+- When raising the Go toolchain, bump `maas/maas-service/go.mod` (`go` directive), match `maas/Dockerfile` builder
+  image, and rely on CI `go-version-file` on that `go.mod`. Use Go **1.27.1+**; do not target a version below `go.mod`.
 - After adding/updating Go deps: run `go mod tidy` and `go mod vendor` so CI and offline builds stay consistent.
 - Do not edit files under `maas/maas-service/vendor/` by hand.
 - Do not edit `crds/*.yaml` by hand. Change `maas/maas-service/operator/api/v1` and run `make manifests` in
