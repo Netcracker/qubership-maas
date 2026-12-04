@@ -4,5 +4,9 @@
 /.run/
 /maas-integration-tests/target/
 
+# Go vendored deps (regenerate with: cd maas/maas-service && go mod vendor)
+/maas/maas-service/vendor/
+*.log
+
 # APM dependencies
 apm_modules/

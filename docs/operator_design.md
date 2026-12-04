@@ -9,6 +9,7 @@ Background (Lease lock, alternatives): [operator_design_notes.md](operator_desig
 ## Table of Contents
 
 - [Overview](#overview)
+- [Confirmed design decisions](#confirmed-design-decisions)
 - [High-Level Architecture](#high-level-architecture)
   - [Backward compatibility and downgrade](#backward-compatibility-and-downgrade)
   - [Secret access (namespaced)](#secret-access-namespaced)
@@ -56,6 +57,28 @@ config; MaaS DB remains the **runtime** store used by topic/vhost APIs. Default 
 
 ProcessCR is one function (claim, finalizer, Register vs Update). See [High-Level
 Architecture](#high-level-architecture).
+
+## Confirmed design decisions
+
+Agreements that drive implementation; detail lives in the linked sections below.
+
+1. **Address and Secrets.** One Kafka `spec.address` per CR (protocol and SASL on that address, not on credentials).
+   Secrets are referenced by **name only** in the CR namespace; data keys are fixed by contract (`username`, `password`,
+   `ca.crt`, and `clientKey` / `clientCert` for mTLS). See [CRD sketch](#crd-sketch) and [Secrets](#secrets).
+2. **Delete vs REST.** Deleting the instance CR clears operator ownership on the PostgreSQL row and **unblocks** manager
+   REST for that id; it does not Unregister. For development and testing, manager REST may still **Unregister** and
+   remove the row (subject to topic/vhost FK checks). See [Delete](#delete) and [Delete with existing topics or
+   vhosts](#delete-with-existing-topics-or-vhosts).
+3. **Adoption and ids.** Instance URLs / Kafka host sets are unique. New instances: PG `id` = CR `metadata.namespace`.
+   Adopted or legacy rows: kept id in `status.alias`; the first CR that owns a URL set owns that namespace. Helm
+   `MAAS_KAFKA_INSTANCE_BODY` / `MAAS_RABBIT_INSTANCE_BODY` stay supported, apply **first**, then CRs adopt by URL and
+   designators keep the body id. See [Name and id in the database](#name-and-id-in-the-database).
+4. **Externally managed topics.** Put the broker `KafkaInstance` in a **dedicated namespace** (name not fixed). Keep the
+   `externallyManaged` declaration property until a separate topic kind exists in MaaS; remove the property when that
+   kind ships. See [kafka_externally_managed_topics.md](kafka_externally_managed_topics.md).
+5. **`OPERATOR_ENABLED`.** Install CRDs from `crds/` in platform **zero wave** (separate from the MaaS chart). The Helm
+   flag enables Watch + ProcessCR now and is **removed later**; CRDs remain in zero wave either way. See
+   [Installation](#installation) and [CRDs in zero wave](#crds-in-zero-wave).
 
 ## High-Level Architecture
 
@@ -1409,9 +1432,10 @@ There is no “undelete CR.” The MaaS row stays; manager REST may Update or Un
 
 #### Delete with existing topics or vhosts
 
-CR delete does **not** Unregister, so topics and vhosts are not a blocker. Manager REST Unregister still deletes the
-PostgreSQL row and still returns 400 if topics or vhosts reference that instance (the same FK as today). That 400 is a
-REST error, not a CR status reason.
+CR delete does **not** Unregister, so topics and vhosts are not a blocker. After the CR is gone and `cr_namespace` is
+cleared, manager REST Unregister may still remove the PostgreSQL row (for example in development and testing). That
+call still returns 400 if topics or vhosts reference that instance (the same FK as today). The 400 is a REST error, not
+a CR status reason.
 
 ---
 
