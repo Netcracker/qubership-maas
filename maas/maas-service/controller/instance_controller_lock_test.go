@@ -22,76 +22,74 @@ const (
 
 var operatorOwned = model.InstanceOwnership{CRNamespace: "infra", CRName: "main"}
 
+type restLockCase struct {
+	name            string
+	operatorEnabled bool
+	existing        *model.InstanceOwnership
+	wantStatus      int
+}
+
 func TestInstanceController_RestLock(t *testing.T) {
-	tests := []struct {
-		name            string
-		operatorEnabled bool
-		existing        *model.InstanceOwnership
-		wantStatus      int
-	}{
+	tests := []restLockCase{
 		{name: "operator enabled, instance owned by CR", operatorEnabled: true, existing: &operatorOwned, wantStatus: http.StatusConflict},
 		{name: "operator enabled, instance not owned", operatorEnabled: true, existing: &model.InstanceOwnership{}, wantStatus: http.StatusOK},
 		{name: "operator enabled, instance not found", operatorEnabled: true, existing: nil, wantStatus: http.StatusOK},
 		{name: "operator disabled, instance owned by CR", operatorEnabled: false, existing: &operatorOwned, wantStatus: http.StatusOK},
 	}
-
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			for _, op := range []string{"update", "unregister"} {
-				t.Run("rabbit "+op, func(t *testing.T) {
-					mockCtrl := gomock.NewController(t)
-					rabbit := mock_instance.NewMockRabbitInstanceService(mockCtrl)
-					if tt.operatorEnabled {
-						var existing *model.RabbitInstance
-						if tt.existing != nil {
-							existing = &model.RabbitInstance{Id: "rabbit-main", InstanceOwnership: *tt.existing}
-						}
-						rabbit.EXPECT().GetById(gomock.Any(), "rabbit-main").Return(existing, nil)
-					}
-					if tt.wantStatus == http.StatusOK {
-						if op == "update" {
-							rabbit.EXPECT().Update(gomock.Any(), gomock.Any()).Return(&model.RabbitInstance{}, nil)
-						} else {
-							rabbit.EXPECT().Unregister(gomock.Any(), "rabbit-main").Return(&model.RabbitInstance{}, nil)
-						}
-					}
-
-					c := NewInstanceController(nil, rabbit, nil, OperatorSettings{Enabled: tt.operatorEnabled})
-					handler, body := c.UpdateRabbitInstance, lockTestRabbitBody
-					if op == "unregister" {
-						handler, body = c.UnregisterRabbitInstance, `{"id": "rabbit-main"}`
-					}
-					assertLockResponse(t, handler, body, tt.wantStatus, "rabbit instance `rabbit-main'")
-				})
-
-				t.Run("kafka "+op, func(t *testing.T) {
-					mockCtrl := gomock.NewController(t)
-					kafka := mock_instance.NewMockKafkaInstanceService(mockCtrl)
-					if tt.operatorEnabled {
-						var existing *model.KafkaInstance
-						if tt.existing != nil {
-							existing = &model.KafkaInstance{Id: "kafka-main", InstanceOwnership: *tt.existing}
-						}
-						kafka.EXPECT().GetById(gomock.Any(), "kafka-main").Return(existing, nil)
-					}
-					if tt.wantStatus == http.StatusOK {
-						if op == "update" {
-							kafka.EXPECT().Update(gomock.Any(), gomock.Any()).Return(&model.KafkaInstance{}, nil)
-						} else {
-							kafka.EXPECT().Unregister(gomock.Any(), "kafka-main").Return(&model.KafkaInstance{}, nil)
-						}
-					}
-
-					c := NewInstanceController(kafka, nil, nil, OperatorSettings{Enabled: tt.operatorEnabled})
-					handler, body := c.UpdateKafkaInstance, lockTestKafkaBody
-					if op == "unregister" {
-						handler, body = c.UnregisterKafkaInstance, `{"id": "kafka-main"}`
-					}
-					assertLockResponse(t, handler, body, tt.wantStatus, "kafka instance `kafka-main'")
-				})
-			}
-		})
+		for _, op := range []string{"update", "unregister"} {
+			t.Run(tt.name+"/rabbit "+op, func(t *testing.T) { assertRabbitRestLock(t, tt, op) })
+			t.Run(tt.name+"/kafka "+op, func(t *testing.T) { assertKafkaRestLock(t, tt, op) })
+		}
 	}
+}
+
+func assertRabbitRestLock(t *testing.T, tt restLockCase, op string) {
+	rabbit := mock_instance.NewMockRabbitInstanceService(gomock.NewController(t))
+	if tt.operatorEnabled {
+		var existing *model.RabbitInstance
+		if tt.existing != nil {
+			existing = &model.RabbitInstance{Id: "rabbit-main", InstanceOwnership: *tt.existing}
+		}
+		rabbit.EXPECT().GetById(gomock.Any(), "rabbit-main").Return(existing, nil)
+	}
+	c := NewInstanceController(nil, rabbit, nil, OperatorSettings{Enabled: tt.operatorEnabled})
+	handler, body := c.UpdateRabbitInstance, lockTestRabbitBody
+	if op == "unregister" {
+		handler, body = c.UnregisterRabbitInstance, `{"id": "rabbit-main"}`
+	}
+	switch {
+	case tt.wantStatus != http.StatusOK:
+	case op == "update":
+		rabbit.EXPECT().Update(gomock.Any(), gomock.Any()).Return(&model.RabbitInstance{}, nil)
+	default:
+		rabbit.EXPECT().Unregister(gomock.Any(), "rabbit-main").Return(&model.RabbitInstance{}, nil)
+	}
+	assertLockResponse(t, handler, body, tt.wantStatus, "rabbit instance `rabbit-main'")
+}
+
+func assertKafkaRestLock(t *testing.T, tt restLockCase, op string) {
+	kafka := mock_instance.NewMockKafkaInstanceService(gomock.NewController(t))
+	if tt.operatorEnabled {
+		var existing *model.KafkaInstance
+		if tt.existing != nil {
+			existing = &model.KafkaInstance{Id: "kafka-main", InstanceOwnership: *tt.existing}
+		}
+		kafka.EXPECT().GetById(gomock.Any(), "kafka-main").Return(existing, nil)
+	}
+	c := NewInstanceController(kafka, nil, nil, OperatorSettings{Enabled: tt.operatorEnabled})
+	handler, body := c.UpdateKafkaInstance, lockTestKafkaBody
+	if op == "unregister" {
+		handler, body = c.UnregisterKafkaInstance, `{"id": "kafka-main"}`
+	}
+	switch {
+	case tt.wantStatus != http.StatusOK:
+	case op == "update":
+		kafka.EXPECT().Update(gomock.Any(), gomock.Any()).Return(&model.KafkaInstance{}, nil)
+	default:
+		kafka.EXPECT().Unregister(gomock.Any(), "kafka-main").Return(&model.KafkaInstance{}, nil)
+	}
+	assertLockResponse(t, handler, body, tt.wantStatus, "kafka instance `kafka-main'")
 }
 
 func assertLockResponse(t *testing.T, handler fiber.Handler, body string, wantStatus int, instanceRef string) {

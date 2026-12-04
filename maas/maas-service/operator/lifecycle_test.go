@@ -254,7 +254,7 @@ type recordedEvent struct {
 	reason    string
 }
 
-func (e *eventLog) Eventf(_ runtime.Object, _ runtime.Object, eventType, reason, _, _ string, _ ...any) {
+func (e *eventLog) Eventf(_, _ runtime.Object, eventType, reason, _, _ string, _ ...any) {
 	e.events = append(e.events, recordedEvent{eventType: eventType, reason: reason})
 }
 

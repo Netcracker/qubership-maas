@@ -246,8 +246,11 @@ func extractTarGz(r io.Reader, dir string) error {
 		if err != nil {
 			return err
 		}
-		target := filepath.Join(dir, filepath.Base(header.Name))
 		if header.Typeflag != tar.TypeReg {
+			continue
+		}
+		target, ok := extractTarget(dir, header.Name)
+		if !ok {
 			continue
 		}
 		out, err := os.OpenFile(target, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o755)
@@ -262,4 +265,18 @@ func extractTarGz(r io.Reader, dir string) error {
 			return err
 		}
 	}
+}
+
+// envtestBinaries are the only archive entries written. The output path uses these constants,
+// never the archive entry name.
+var envtestBinaries = []string{"etcd", "kube-apiserver", "kubectl"}
+
+func extractTarget(dir, entryName string) (string, bool) {
+	base := filepath.Base(entryName)
+	for _, binary := range envtestBinaries {
+		if base == binary {
+			return filepath.Join(dir, binary), true
+		}
+	}
+	return "", false
 }

@@ -8,7 +8,7 @@ import (
 
 // instanceEventRecorder emits Ready and Stalled reasons. A nil recorder means events are off.
 type instanceEventRecorder interface {
-	Eventf(regarding runtime.Object, related runtime.Object, eventtype, reason, action, note string, args ...any)
+	Eventf(regarding, related runtime.Object, eventtype, reason, action, note string, args ...any)
 }
 
 func emitInstanceEvent(recorder instanceEventRecorder, obj client.Object, previousReason string, decision applyDecision) {

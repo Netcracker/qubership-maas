@@ -54,7 +54,7 @@ func (c *InstanceController) checkRabbitRestWritable(ctx context.Context, id str
 	return rejectIfOperatorManaged(ctx, "rabbit", id, existing.InstanceOwnership)
 }
 
-func rejectIfOperatorManaged(ctx context.Context, brokerType string, id string, ownership model.InstanceOwnership) error {
+func rejectIfOperatorManaged(ctx context.Context, brokerType, id string, ownership model.InstanceOwnership) error {
 	if !ownership.Managed() {
 		return nil
 	}
@@ -64,7 +64,7 @@ func rejectIfOperatorManaged(ctx context.Context, brokerType string, id string, 
 }
 
 // The operator moves the default back to the param's instance on every reconcile, so a REST switch would be undone.
-func (c *InstanceController) checkSetDefaultAllowed(ctx context.Context, brokerType string, param string, paramValue string) error {
+func (c *InstanceController) checkSetDefaultAllowed(ctx context.Context, brokerType, param, paramValue string) error {
 	if !c.operator.Enabled || paramValue == "" {
 		return nil
 	}

@@ -20,6 +20,8 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -179,6 +181,55 @@ func TestOperatorEnabledEnvReachesRestLock(t *testing.T) {
 	resp, err := app.Test(httptest.NewRequest("POST", "/instance", strings.NewReader(body)))
 	require.NoError(t, err)
 	assert.Equal(t, http.StatusConflict, resp.StatusCode)
+}
+
+func TestRunRequiresCloudNamespace(t *testing.T) {
+	err := run(context.Background(), Config{Enabled: true})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "CLOUD_NAMESPACE")
+}
+
+func TestRunWithoutKubeconfigFails(t *testing.T) {
+	t.Setenv("KUBECONFIG", filepath.Join(t.TempDir(), "missing"))
+	t.Setenv("KUBERNETES_SERVICE_HOST", "")
+	require.Error(t, run(context.Background(), Config{Enabled: true, CloudNamespace: "maas-core"}))
+}
+
+func TestRunSetsUpBothReconcilersAndStopsWithContext(t *testing.T) {
+	kubeconfig := filepath.Join(t.TempDir(), "config")
+	require.NoError(t, os.WriteFile(kubeconfig, []byte(`apiVersion: v1
+kind: Config
+clusters:
+- name: unreachable
+  cluster:
+    server: https://127.0.0.1:1
+contexts:
+- name: unreachable
+  context:
+    cluster: unreachable
+    user: test
+current-context: unreachable
+users:
+- name: test
+  user:
+    token: test
+`), 0o600))
+	t.Setenv("KUBECONFIG", kubeconfig)
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+
+	done := make(chan error, 1)
+	go func() {
+		done <- run(ctx, Config{Enabled: true, CloudNamespace: "maas-core", EventsEnabled: true})
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			assert.ErrorIs(t, err, context.DeadlineExceeded)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("manager did not stop after its context ended")
+	}
 }
 
 func swapRun(next func(context.Context, Config) error) func() {
