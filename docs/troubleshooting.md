@@ -345,12 +345,12 @@ stays empty.
 | `Succeeded` | `InstanceRegistered` | Use `status.alias`. |
 | `BackingOff` | `SecretError` | Fix the Secret or the broker-namespace Role (`get` on `secrets` for the `maas-service` ServiceAccount). Retries up to 5 minutes. |
 | `BackingOff` | `HealthCheckFailed` | Broker check failed. The registration is kept. Retries up to 5 minutes. |
-| `InvalidConfiguration` | `DuplicateNamespace` | A second CR of this kind is in the same namespace. |
+| `BackingOff` | `DuplicateNamespace` | A second CR of this kind is in the same namespace. Delete one; it retries on its own. |
 | `InvalidConfiguration` | `DuplicateInstanceName` | That namespace id is already registered. |
 | `InvalidConfiguration` | `InvalidSpec` | These hosts or this AMQP URL belong to another CR. |
 
 `InvalidConfiguration` does not retry until the spec or
-`maas.netcracker.com/refresh` changes. `kubectl describe` shows a Warning for
+`maas.netcracker.com/refresh` changes. `BackingOff` retries on its own. `kubectl describe` shows a Warning for
 these reasons. Details:
 [KafkaInstance and RabbitInstance CRs][docs-broker-crs].
 

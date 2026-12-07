@@ -40,21 +40,39 @@ func Scheme() *runtime.Scheme {
 	return s
 }
 
-// runManager is replaced by tests. Production calls run.
-var runManager = run
+// runManager and restartDelay are replaced by tests. Production calls run.
+var (
+	runManager   = run
+	restartDelay = 30 * time.Second
+)
 
 // Start launches the manager in the background when the operator is enabled.
-// The call returns immediately. A manager failure is logged and does not stop HTTP.
-func Start(ctx context.Context, cfg Config) {
+// The call returns immediately. A manager failure is logged, does not stop HTTP,
+// and is retried after restartDelay: the cache needs the apiserver while the manager is built.
+// The returned channel is closed when the manager has stopped, or at once when disabled.
+func Start(ctx context.Context, cfg Config) <-chan struct{} {
+	done := make(chan struct{})
 	if !cfg.Enabled {
 		log.InfoC(ctx, "MaaS operator is disabled")
-		return
+		close(done)
+		return done
 	}
 	go func() {
-		if err := runManager(ctx, cfg); err != nil && !errors.Is(err, context.Canceled) {
-			log.ErrorC(ctx, "MaaS operator manager stopped: %v", err)
+		defer close(done)
+		for {
+			err := runManager(ctx, cfg)
+			if err == nil || ctx.Err() != nil {
+				return
+			}
+			log.ErrorC(ctx, "MaaS operator manager stopped, restarting in %s: %v", restartDelay, err)
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(restartDelay):
+			}
 		}
 	}()
+	return done
 }
 
 func run(ctx context.Context, cfg Config) error {

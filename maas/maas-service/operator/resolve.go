@@ -40,7 +40,8 @@ type applyFailure struct {
 	reason string
 	// message is the status condition message.
 	message string
-	// stalled records that resolve classified this as a configuration stall. The finish path always stalls when failure is set.
+	// stalled stops retries until the spec or the refresh annotation changes. False backs off and retries,
+	// for a conflict that can clear by itself.
 	stalled bool
 }
 
@@ -56,7 +57,8 @@ func resolveKafkaInstance(instances []model.KafkaInstance, namespace, name, boot
 		return instanceBinding{failure: &applyFailure{
 			reason:  reasonDuplicateNamespace,
 			message: fmt.Sprintf("namespace %q is already claimed by CR %q", namespace, instance.CRName),
-			stalled: true,
+			// Clears when that CR is deleted, for example a rename that creates the new CR first.
+			stalled: false,
 		}}
 	}
 	for i := range instances {
@@ -97,7 +99,8 @@ func resolveRabbitInstance(instances []model.RabbitInstance, namespace, name, am
 		return instanceBinding{failure: &applyFailure{
 			reason:  reasonDuplicateNamespace,
 			message: fmt.Sprintf("namespace %q is already claimed by CR %q", namespace, instance.CRName),
-			stalled: true,
+			// Clears when that CR is deleted, for example a rename that creates the new CR first.
+			stalled: false,
 		}}
 	}
 	for i := range instances {

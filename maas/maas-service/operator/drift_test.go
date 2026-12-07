@@ -2,6 +2,7 @@ package operator
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -177,4 +178,30 @@ func TestResyncRepairsRabbitRowChangedOutsideOperator(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 1, updated)
 	assert.Equal(t, "plain:guest-secret", rows[0].Password)
+}
+
+func TestResyncListErrorKeepsAppliedStatus(t *testing.T) {
+	ctx := context.Background()
+	cl := instanceClient(plaintextKafka("kafka-main", "kafka-infra"))
+	svc := mock_instance.NewMockKafkaInstanceService(gomock.NewController(t))
+	rows := []model.KafkaInstance{}
+	listErr := error(nil)
+	svc.EXPECT().GetKafkaInstances(gomock.Any()).DoAndReturn(func(context.Context) (*[]model.KafkaInstance, error) {
+		return &rows, listErr
+	}).AnyTimes()
+	svc.EXPECT().Register(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, inst *model.KafkaInstance) (*model.KafkaInstance, error) {
+		rows = []model.KafkaInstance{*inst}
+		return inst, nil
+	})
+	expectKafkaDefault(svc, "kafka-infra")
+	reconciler := &KafkaReconciler{Client: cl, CloudNamespace: "maas", Kafka: svc, ResyncInterval: time.Minute}
+	_, err := reconciler.Reconcile(ctx, request("kafka-infra", "kafka-main"))
+	require.NoError(t, err)
+
+	listErr = errors.New("database unavailable")
+	_, err = reconciler.Reconcile(ctx, request("kafka-infra", "kafka-main"))
+	require.ErrorIs(t, err, listErr)
+	stored := &maasv1.KafkaInstance{}
+	require.NoError(t, cl.Get(ctx, request("kafka-infra", "kafka-main").NamespacedName, stored))
+	assert.Equal(t, phaseSucceeded, stored.Status.Phase)
 }

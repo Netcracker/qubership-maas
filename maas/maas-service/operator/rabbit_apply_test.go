@@ -61,18 +61,20 @@ func TestRabbitApplyWriteFailures(t *testing.T) {
 	}
 }
 
-func TestRabbitApplyDuplicateNamespaceStalls(t *testing.T) {
+func TestRabbitApplyDuplicateNamespaceBacksOff(t *testing.T) {
 	ctx := context.Background()
 	cl := instanceClient(rabbitCR(), rabbitSecret())
 	svc := mock_instance.NewMockRabbitInstanceService(gomock.NewController(t))
 	svc.EXPECT().GetRabbitInstances(gomock.Any()).Return(&[]model.RabbitInstance{{Id: "kept", CRNamespace: "rabbit-infra", CRName: "other"}}, nil)
 
 	result, err := (&RabbitReconciler{Client: cl, CloudNamespace: "maas", Rabbit: svc}).Reconcile(ctx, request("rabbit-infra", "main"))
-	require.NoError(t, err)
+	require.Error(t, err)
 	assert.Zero(t, result.RequeueAfter)
 	stored := storedRabbit(t, cl)
+	assert.Equal(t, phaseBackingOff, stored.Status.Phase)
+	assert.Zero(t, stored.Status.ObservedGeneration)
 	assert.Equal(t, reasonDuplicateNamespace, meta.FindStatusCondition(stored.Status.Conditions, conditionReady).Reason)
-	assert.Equal(t, metav1.ConditionTrue, meta.FindStatusCondition(stored.Status.Conditions, conditionStalled).Status)
+	assert.Equal(t, metav1.ConditionFalse, meta.FindStatusCondition(stored.Status.Conditions, conditionStalled).Status)
 }
 
 func TestRabbitSkippedApplyStillAppliesNewDefaultParam(t *testing.T) {

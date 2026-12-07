@@ -120,16 +120,17 @@ func TestApplyDuplicateNamespaceDoesNotWrite(t *testing.T) {
 
 	result, err := (&KafkaReconciler{Client: cl, CloudNamespace: "maas", Kafka: svc, ResyncInterval: time.Minute}).
 		Reconcile(ctx, request("kafka-infra", "other"))
-	require.NoError(t, err)
+	require.Error(t, err, "retried with backoff, so a create-first rename completes once the old CR is gone")
 	assert.Zero(t, result.RequeueAfter)
 
 	stored := &maasv1.KafkaInstance{}
 	require.NoError(t, cl.Get(ctx, types.NamespacedName{Namespace: "kafka-infra", Name: "other"}, stored))
 	assert.Empty(t, stored.Status.Alias)
+	assert.Equal(t, phaseBackingOff, stored.Status.Phase)
 	ready := meta.FindStatusCondition(stored.Status.Conditions, conditionReady)
 	assert.Equal(t, reasonDuplicateNamespace, ready.Reason)
 	assert.Contains(t, ready.Message, "main")
-	assert.Equal(t, metav1.ConditionTrue, meta.FindStatusCondition(stored.Status.Conditions, conditionStalled).Status)
+	assert.Equal(t, metav1.ConditionFalse, meta.FindStatusCondition(stored.Status.Conditions, conditionStalled).Status)
 }
 
 func TestApplyAdoptsUnmanagedRow(t *testing.T) {
@@ -222,7 +223,7 @@ func TestApplyStallStampsAndRetryableErrorDoesNot(t *testing.T) {
 	stalledCR.Generation = 3
 	cl := instanceClient(stalledCR)
 	svc := mock_instance.NewMockKafkaInstanceService(gomock.NewController(t))
-	svc.EXPECT().GetKafkaInstances(gomock.Any()).Return(&[]model.KafkaInstance{{Id: "kept", CRNamespace: "kafka-infra", CRName: "main"}}, nil)
+	svc.EXPECT().GetKafkaInstances(gomock.Any()).Return(&[]model.KafkaInstance{{Id: "kafka-infra"}}, nil)
 	_, err := (&KafkaReconciler{Client: cl, CloudNamespace: "maas", Kafka: svc}).Reconcile(ctx, request("kafka-infra", "other"))
 	require.NoError(t, err)
 	stored := &maasv1.KafkaInstance{}

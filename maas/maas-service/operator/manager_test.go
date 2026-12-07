@@ -15,6 +15,7 @@ import (
 	mock_instance "github.com/netcracker/qubership-maas/service/instance/mock"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
@@ -36,6 +37,15 @@ func TestManagerOptionsLeaderOnly(t *testing.T) {
 	assert.Equal(t, "maas-core", opts.LeaderElectionNamespace)
 	assert.Equal(t, "0", opts.Metrics.BindAddress)
 	assert.Nil(t, opts.Cache.DefaultNamespaces, "watch stays cluster-wide")
+
+	require.Len(t, opts.Cache.ByObject, 2)
+	for obj, byObject := range opts.Cache.ByObject {
+		require.NotNil(t, byObject.Field, "%T", obj)
+		assert.Equal(t, "spec.operatorNamespace=maas-core", byObject.Field.String(), "%T", obj)
+	}
+	require.NotNil(t, opts.Client.Cache)
+	require.Len(t, opts.Client.Cache.DisableFor, 1)
+	assert.IsType(t, &corev1.Secret{}, opts.Client.Cache.DisableFor[0], "Secrets are read directly, never listed")
 }
 
 func TestWatchReconcilesSpecAnnotationAndDeleteNotStatus(t *testing.T) {
@@ -72,8 +82,8 @@ func TestStartDisabledStartsNothing(t *testing.T) {
 	})
 	defer restore()
 
-	Start(context.Background(), Config{Enabled: false, CloudNamespace: "maas-core"})
-	time.Sleep(30 * time.Millisecond)
+	done := Start(context.Background(), Config{Enabled: false, CloudNamespace: "maas-core"})
+	assertClosed(t, done)
 	assert.False(t, called)
 }
 
@@ -85,25 +95,47 @@ func TestStartEnabledRunsManager(t *testing.T) {
 	})
 	defer restore()
 
-	Start(context.Background(), Config{Enabled: true, CloudNamespace: "maas-core"})
+	done := Start(context.Background(), Config{Enabled: true, CloudNamespace: "maas-core"})
 	select {
 	case cfg := <-ran:
 		assert.Equal(t, "maas-core", cfg.CloudNamespace)
 	case <-time.After(time.Second):
 		t.Fatal("enabled operator did not start the manager")
 	}
+	assertClosed(t, done)
 }
 
-func TestManagerFailureDoesNotStopCaller(t *testing.T) {
+func TestManagerFailureIsRestartedUntilContextEnds(t *testing.T) {
+	calls := make(chan struct{}, 10)
 	restore := swapRun(func(context.Context, Config) error {
+		calls <- struct{}{}
 		return errors.New("apiserver unavailable")
 	})
 	defer restore()
+	previousDelay := restartDelay
+	restartDelay = time.Millisecond
+	defer func() { restartDelay = previousDelay }()
 
-	assert.NotPanics(t, func() {
-		Start(context.Background(), Config{Enabled: true, CloudNamespace: "maas-core"})
-	})
-	time.Sleep(30 * time.Millisecond)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := Start(ctx, Config{Enabled: true, CloudNamespace: "maas-core"})
+	for range 2 {
+		select {
+		case <-calls:
+		case <-time.After(time.Second):
+			t.Fatal("failed manager was not restarted")
+		}
+	}
+	cancel()
+	assertClosed(t, done)
+}
+
+func assertClosed(t *testing.T, done <-chan struct{}) {
+	t.Helper()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("operator done channel was not closed")
+	}
 }
 
 func TestReconcileSkipsForeignClaimWithoutPatch(t *testing.T) {
@@ -195,7 +227,7 @@ func TestRunWithoutKubeconfigFails(t *testing.T) {
 	require.Error(t, run(context.Background(), Config{Enabled: true, CloudNamespace: "maas-core"}))
 }
 
-func TestRunSetsUpBothReconcilersAndStopsWithContext(t *testing.T) {
+func TestRunReturnsWhenApiserverUnreachable(t *testing.T) {
 	kubeconfig := filepath.Join(t.TempDir(), "config")
 	require.NoError(t, os.WriteFile(kubeconfig, []byte(`apiVersion: v1
 kind: Config
@@ -224,11 +256,9 @@ users:
 	}()
 	select {
 	case err := <-done:
-		if err != nil {
-			assert.ErrorIs(t, err, context.DeadlineExceeded)
-		}
+		assert.Error(t, err, "the field-selected cache needs the REST mapping, so Start retries this")
 	case <-time.After(30 * time.Second):
-		t.Fatal("manager did not stop after its context ended")
+		t.Fatal("manager did not return")
 	}
 }
 

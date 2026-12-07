@@ -50,11 +50,12 @@ func (r *KafkaReconciler) apply(ctx context.Context, cr *maasv1.KafkaInstance) (
 	if err != nil {
 		return r.finishKafka(ctx, cr, failureDecision(err))
 	}
-	existingInstances, err := r.Kafka.GetKafkaInstances(ctx)
-	if err != nil {
-		return r.finishKafka(ctx, cr, failureDecision(err))
-	}
+	existingInstances, listErr := r.Kafka.GetKafkaInstances(ctx)
 	if skipApply(cr.Status, cr.Generation, secretResourceVersions) {
+		if listErr != nil {
+			// The CR is applied; a database blip must not mark it BackingOff.
+			return ctrl.Result{}, listErr
+		}
 		driftFields := kafkaRowDrift(listedInstances(existingInstances), cr, mappedInstanceRegistration)
 		if len(driftFields) == 0 {
 			// DEFAULT_KAFKA_INSTANCE can change on the MaaS process without a custom resource change.
@@ -65,6 +66,9 @@ func (r *KafkaReconciler) apply(ctx context.Context, cr *maasv1.KafkaInstance) (
 		}
 		log.WarnC(ctx, "KafkaInstance %s/%s: row differs from custom resource (%s), applying again", cr.Namespace, cr.Name, strings.Join(driftFields, ","))
 	}
+	if listErr != nil {
+		return r.finishKafka(ctx, cr, failureDecision(listErr))
+	}
 	instanceBinding := resolveKafkaInstance(
 		listedInstances(existingInstances),
 		cr.Namespace,
@@ -72,7 +76,7 @@ func (r *KafkaReconciler) apply(ctx context.Context, cr *maasv1.KafkaInstance) (
 		kafkaHostKey(cr.Spec.Address.BootstrapServers),
 	)
 	if instanceBinding.failure != nil {
-		return r.finishKafka(ctx, cr, stalledDecision(instanceBinding.failure, secretResourceVersions))
+		return r.finishKafka(ctx, cr, resolveFailureDecision(instanceBinding.failure, secretResourceVersions))
 	}
 	mappedInstanceRegistration.Id = instanceBinding.instanceID
 	if instanceBinding.currentDefault {
@@ -125,11 +129,12 @@ func (r *RabbitReconciler) apply(ctx context.Context, cr *maasv1.RabbitInstance)
 	if err != nil {
 		return r.finishRabbit(ctx, cr, failureDecision(err))
 	}
-	existingInstances, err := r.Rabbit.GetRabbitInstances(ctx)
-	if err != nil {
-		return r.finishRabbit(ctx, cr, failureDecision(err))
-	}
+	existingInstances, listErr := r.Rabbit.GetRabbitInstances(ctx)
 	if skipApply(cr.Status, cr.Generation, secretResourceVersions) {
+		if listErr != nil {
+			// The CR is applied; a database blip must not mark it BackingOff.
+			return ctrl.Result{}, listErr
+		}
 		driftFields := rabbitRowDrift(listedInstances(existingInstances), cr, mappedInstanceRegistration)
 		if len(driftFields) == 0 {
 			// DEFAULT_RABBIT_INSTANCE can change on the MaaS process without a custom resource change.
@@ -140,6 +145,9 @@ func (r *RabbitReconciler) apply(ctx context.Context, cr *maasv1.RabbitInstance)
 		}
 		log.WarnC(ctx, "RabbitInstance %s/%s: row differs from custom resource (%s), applying again", cr.Namespace, cr.Name, strings.Join(driftFields, ","))
 	}
+	if listErr != nil {
+		return r.finishRabbit(ctx, cr, failureDecision(listErr))
+	}
 	instanceBinding := resolveRabbitInstance(
 		listedInstances(existingInstances),
 		cr.Namespace,
@@ -147,7 +155,7 @@ func (r *RabbitReconciler) apply(ctx context.Context, cr *maasv1.RabbitInstance)
 		rabbitURLKey(cr.Spec.AmqpURL),
 	)
 	if instanceBinding.failure != nil {
-		return r.finishRabbit(ctx, cr, stalledDecision(instanceBinding.failure, secretResourceVersions))
+		return r.finishRabbit(ctx, cr, resolveFailureDecision(instanceBinding.failure, secretResourceVersions))
 	}
 	mappedInstanceRegistration.Id = instanceBinding.instanceID
 	if instanceBinding.currentDefault {
@@ -224,6 +232,25 @@ func successDecision(instanceID string, secretResourceVersions map[string]string
 	}
 }
 
+func resolveFailureDecision(failure *applyFailure, secretResourceVersions map[string]string) applyDecision {
+	if !failure.stalled {
+		return retryDecision(failure.reason, failure.message)
+	}
+	return stalledDecision(failure, secretResourceVersions)
+}
+
+// retryDecision backs off and retries without stamping, like a transient error.
+func retryDecision(reason, message string) applyDecision {
+	return applyDecision{
+		reason:    reason,
+		message:   message,
+		ready:     metav1.ConditionFalse,
+		stalled:   metav1.ConditionFalse,
+		phase:     phaseBackingOff,
+		transient: true,
+	}
+}
+
 func stalledDecision(failure *applyFailure, secretResourceVersions map[string]string) applyDecision {
 	return applyDecision{
 		reason:                 failure.reason,
@@ -256,10 +283,6 @@ func failureDecision(err error) applyDecision {
 	case errors.Is(err, msg.Conflict) && strings.Contains(err.Error(), "cr_namespace"):
 		decision.reason = reasonDuplicateNamespace
 		decision.message = err.Error()
-		decision.stalled = metav1.ConditionTrue
-		decision.phase = phaseInvalidConfiguration
-		decision.transient = false
-		decision.stamp = true
 	case errors.Is(err, msg.Conflict) && strings.Contains(err.Error(), "already registered"):
 		decision.reason = reasonDuplicateInstanceName
 		decision.message = err.Error()

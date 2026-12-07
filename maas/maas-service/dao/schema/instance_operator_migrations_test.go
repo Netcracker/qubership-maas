@@ -40,7 +40,7 @@ func TestInstanceOperatorMigrations(t *testing.T) {
 		require.NoError(t, err)
 		_, err = dbPg.Exec(`INSERT INTO rabbit_instances (id, api_url, amqp_url, "user", password, is_default) VALUES
 			('rabbit-old', 'http://rabbit:15672/api', 'amqp://rabbit:5672', 'u', 'p', true),
-			('rabbit-infra', 'http://rabbit:15672/api', 'amqp://rabbit:5672', 'u', 'p', false),
+			('rabbit-infra', 'http://rabbit:15672/api/', 'amqp://rabbit:5672/', 'u', 'p', false),
 			('rabbit-other', 'http://other:15672/api', 'amqp://other:5672', 'u', 'p', false)`)
 		require.NoError(t, err)
 
@@ -87,6 +87,9 @@ func TestInstanceOperatorMigrations(t *testing.T) {
 		_, err = dbPg.Exec(`INSERT INTO rabbit_instances (id, api_url, amqp_url, "user", password, is_default)
 			VALUES ('rabbit-dup', 'http://dup:15672/api', 'amqp://rabbit:5672', 'u', 'p', false)`)
 		assert.ErrorContains(t, err, RabbitAmqpUrlUniqueIndex)
+		_, err = dbPg.Exec(`INSERT INTO rabbit_instances (id, api_url, amqp_url, "user", password, is_default)
+			VALUES ('rabbit-dup', 'http://dup:15672/api', 'amqp://rabbit:5672/', 'u', 'p', false)`)
+		assert.ErrorContains(t, err, RabbitAmqpUrlUniqueIndex, "a trailing slash is the same URL")
 
 		// one broker per namespace: a second row with the same non-empty cr_namespace fails; empty cr_namespace does not count
 		for _, tc := range []struct{ table, owner, second, index string }{

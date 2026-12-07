@@ -234,14 +234,15 @@ SHALL be independent.
 
 - GIVEN a row with `cr_namespace` X owned by CR X/A
 - WHEN ProcessCR applies claimed CR X/B of the same kind
-- THEN status SHALL be `Ready=False` `Stalled=True` reason `DuplicateNamespace`, and the message SHALL name CR X/A
-- AND ProcessCR SHALL NOT Register or Update
+- THEN status SHALL be `Ready=False` `Stalled=False` phase `BackingOff` reason `DuplicateNamespace`, and the message
+  SHALL name CR X/A
+- AND ProcessCR SHALL NOT Register or Update, and SHALL retry with backoff
 
 #### Scenario: Deleting the owner CR frees the namespace
 
-- GIVEN CR X/A was deleted
-- WHEN ProcessCR applies claimed CR X/B of the same kind
-- THEN the namespace rule SHALL NOT reject it
+- GIVEN CR X/B is backing off with `DuplicateNamespace` and CR X/A was then deleted
+- WHEN the next retry of CR X/B runs
+- THEN the namespace rule SHALL NOT reject it and CR X/B SHALL be applied without a manual step
 
 #### Scenario: REST lock off while operator disabled
 

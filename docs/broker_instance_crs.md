@@ -14,6 +14,8 @@ Architecture and reconcile behavior: [operator_design.md](operator_design.md).
 - Per broker namespace: Role + RoleBinding so the MaaS ServiceAccount can `get` Secrets referenced by the CR.
   The chart does not create it. See [Secret access](#secret-access).
 - `spec.operatorNamespace` must equal that MaaS `CLOUD_NAMESPACE`. Any other value is skipped and status stays empty.
+  The operator's cache filters on this field, so another install's custom resources never reach this MaaS.
+- On a DR standby site (`execution.mode` not active) the operator does not start, even with `OPERATOR_ENABLED: true`.
 
 ## Install order
 
@@ -30,7 +32,7 @@ Brokers may already be running. MaaS does not proxy traffic; it stores connectio
 | `OPERATOR_ENABLED` | `false` | Start Watch + ProcessCR (Lease in `CLOUD_NAMESPACE`). ClusterRole when `true` (unless restricted). |
 | `DEFAULT_KAFKA_INSTANCE` | `""` | Broker namespace of the default `KafkaInstance` CR. Empty: first Register is default. |
 | `DEFAULT_RABBIT_INSTANCE` | `""` | Same for `RabbitInstance`. |
-| `K8S_EVENTS_ENABLED` | `true` | Kubernetes Events on instance CRs. `false` omits `events` from ClusterRole. |
+| `K8S_EVENTS_ENABLED` | `true` | Kubernetes Events on instance CRs (`events` in the core and `events.k8s.io` groups). `false` omits `events` from ClusterRole. |
 | `restrictedEnvironment` | `false` | Skip in-chart ClusterRole; apply out of band. CRDs still from `crds/`. |
 
 Example (enable operator and name a default broker namespace):
@@ -173,11 +175,15 @@ nine-row matrix and the library priority list are in
 
 ## One custom resource per namespace
 
-A second `KafkaInstance` or `RabbitInstance` in the same namespace stays `InvalidConfiguration` with reason
-`DuplicateNamespace`. The same phase is used when the namespace id is already registered (`DuplicateInstanceName`) or
-when these bootstrap hosts or this AMQP URL already belong to another custom resource (`InvalidSpec`). Kafka matches
-the whole bootstrap host list, ignoring port and order. Rabbit matches `spec.amqpURL`. Nothing is retried until the
-spec or the [refresh annotation](#apply-immediately) changes.
+A second `KafkaInstance` or `RabbitInstance` in the same namespace is `BackingOff` with reason `DuplicateNamespace`
+and retries on its own, up to every 5 minutes. It does not write the row. When the first custom resource is deleted,
+the next retry takes the namespace, so a rename that creates the new custom resource before deleting the old one
+completes without a manual step.
+
+`InvalidConfiguration` is used when the namespace id is already registered (`DuplicateInstanceName`) or when these
+bootstrap hosts or this AMQP URL already belong to another custom resource (`InvalidSpec`). Kafka matches the whole
+bootstrap host list, ignoring port and order. Rabbit matches `spec.amqpURL`, ignoring a trailing slash. Nothing is
+retried until the spec or the [refresh annotation](#apply-immediately) changes.
 
 ## Existing registration
 
@@ -241,7 +247,8 @@ custom resource again. Use the annotation to repair it without waiting.
 | `Succeeded` | `InstanceRegistered` | In use. `status.alias` is the id. |
 | `BackingOff` | `SecretError` | Secret missing, key missing or empty, or `get` forbidden. Fix the Secret or the [Role](#secret-access). Retries on its own, up to 5 minutes. |
 | `BackingOff` | `HealthCheckFailed` | Broker health check failed. The row is not removed. Retries on its own, up to 5 minutes. |
-| `InvalidConfiguration` | `DuplicateNamespace`, `DuplicateInstanceName`, `InvalidSpec` | Change the spec or the refresh annotation. It does not retry by itself. |
+| `BackingOff` | `DuplicateNamespace` | Another custom resource of this kind owns the namespace. Delete one of them. Retries on its own, up to 5 minutes. |
+| `InvalidConfiguration` | `DuplicateInstanceName`, `InvalidSpec` | Change the spec or the refresh annotation. It does not retry by itself. |
 
 `DEFAULT` stays empty until the first successful register. Reasons are in [Default](#default). See
 [rest_api.md](rest_api.md) and

@@ -121,7 +121,11 @@ flowchart TD
 - The operator runs **cluster-wide** — no static `--watch-namespaces` list. Instance CRs may live in any namespace.
 - Each managed CR declares its operator in immutable `spec.operatorNamespace`.
 - CRs whose `spec.operatorNamespace` differs from this MaaS `CLOUD_NAMESPACE` are silently skipped (no PATCH, no
-  Register).
+  Register). The informer cache filters on that field, so they normally never reach the reconciler.
+- The operator does not start on a DR standby site, even with `OPERATOR_ENABLED: true`.
+- A manager that fails to start (for example, the apiserver is unreachable while the cache is built) is logged and
+  started again after 30 seconds. HTTP is not affected. On shutdown, MaaS waits up to 10 seconds for the manager to
+  stop before it closes PostgreSQL.
 - Credentials for `KafkaInstance` / `RabbitInstance` are read from Kubernetes Secrets on **every reconcile**. The
   operator does **not** Watch Secrets: a Secret change alone does not enqueue the CR. A rotated Secret is picked up by
   the next reconcile (periodic resync, CR change, or the refresh annotation below). `status.secretRevisions` stores the
@@ -274,11 +278,11 @@ Register or Update, with its broker health check, runs only on drift.
 
 **Backoff:**
 
-1. **Error → exponential workqueue.** `SecretError`, `HealthCheckFailed`, apiserver/network. Base `1s`, doubles, cap
+1. **Error → exponential workqueue.** `SecretError`, `HealthCheckFailed`, `DuplicateNamespace` (clears when the other
+   CR is deleted, for example a create-first rename), apiserver/network. Base `1s`, doubles, cap
    `5m`, 10% jitter. Reset on success. The schedule is fixed.
 2. **`RequeueAfter`, no error → limiter skipped.** Resync 10m. `Stalled=True` (`InvalidSpec`,
-   `DuplicateInstanceName`, `DuplicateNamespace`): `Result{}`, wait for the next CR change (spec or refresh
-   annotation).
+   `DuplicateInstanceName`): `Result{}`, wait for the next CR change (spec or refresh annotation).
 
 Health-check is sync Register/Update. No async poll (no 202 / trackingId).
 
@@ -844,7 +848,7 @@ Shared by `KafkaInstance` and `RabbitInstance`. ProcessCR PATCHes it. Do not put
 | `HealthCheckFailed` | False | False | Register/Update health-check 400. Do not Unregister a previous good row. |
 | `InvalidSpec` | False | True | Kafka address or Rabbit URL used by another id, or a spec the CRD let through but MaaS rejects. |
 | `DuplicateInstanceName` | False | True | Another CR owns that id. |
-| `DuplicateNamespace` | False | True | Another CR of this kind already owns this namespace. Message names that CR. |
+| `DuplicateNamespace` | False | False | Another CR of this kind already owns this namespace. Message names that CR. Retried with backoff. |
 
 `Default` is observed PG state, separate from `Ready`: an instance can be ready and not default, or default while its
 last update failed. ProcessCR sets it after Register/Update and on resync ([Default instance](#default-instance)):
@@ -883,8 +887,8 @@ status-only.
 | `DuplicateInstanceName` | Warning | Another CR owns that id. |
 | `DuplicateNamespace` | Warning | Another CR of this kind already owns this namespace. |
 
-ClusterRole (not the namespaced Secret Role) grants `events` `create` / `patch` so Events can land in the broker
-namespace. `kubectl describe kafkainstance … -n kafka-infra` shows them.
+ClusterRole (not the namespaced Secret Role) grants `events` `create` / `patch` in the core and `events.k8s.io` groups
+(controller-runtime's recorder writes `events.k8s.io/v1`) so Events can land in the broker namespace. `kubectl describe kafkainstance … -n kafka-infra` shows them.
 
 ---
 
@@ -1055,7 +1059,8 @@ How replicas campaign, callbacks, followers, DR, two MaaS, RBAC:
 - Start `controller-runtime` in a goroutine from `[server.go](../maas/maas-service/server.go)` with **LeaderElection =
   true**. Inject the already-constructed `kafkaInstanceService` / `rabbitInstanceService` (same objects as the REST
   controllers).
-- Size informer cache modestly (two CRDs; Secrets are read with Get, not cached). Do not raise HTTP CPU targets just
+- Size informer cache modestly (two CRDs filtered on `spec.operatorNamespace`; Secrets are read with Get, not cached:
+  the manager client has `DisableFor: Secret`, so no cluster-wide Secret list/watch is needed). Do not raise HTTP CPU targets just
   for the operator.
 - Keep Register/Update/Unregister idempotent (in-process Unregister of missing id = success).
 

@@ -60,6 +60,8 @@ var (
 	exitCode          = atomic.Int32{}
 )
 
+const operatorStopTimeout = 10 * time.Second
+
 func init() {
 	configloader.InitWithSourcesArray(configloader.BasePropertySources())
 	ctxmanager.Register(baseproviders.Get())
@@ -193,6 +195,7 @@ func main() {
 	healthAggregator := watchdog.NewHealthAggregator(pg.IsAvailable, instanceWatchdog.All)
 	app := router.CreateApi(ctx, controllers, healthAggregator, authService, m2mAuthMode)
 
+	operatorStopped := make(chan struct{})
 	utils.RegisterShutdownHook(func(code int) {
 		// save exit code to be used in Exit() call
 		exitCode.Store(int32(code))
@@ -202,6 +205,12 @@ func main() {
 			log.ErrorC(ctx, "MaaS error during server shutdown: %v", err)
 		}
 		globalCancel()
+		// A reconcile still running would otherwise fail on a closed pool and mark its CR BackingOff.
+		select {
+		case <-operatorStopped:
+		case <-time.After(operatorStopTimeout):
+			log.WarnC(ctx, "MaaS operator did not stop within %s, closing the database anyway", operatorStopTimeout)
+		}
 		pg.Close()
 	})
 
@@ -217,9 +226,13 @@ func main() {
 	}
 
 	koanf := configloader.GetKoanf()
-	operator.Start(ctx, operator.Config{
-		Enabled:        koanf.Bool("operator.enabled"),
-		CloudNamespace: os.Getenv("CLOUD_NAMESPACE"),
+	operatorEnabled := koanf.Bool("operator.enabled")
+	if operatorEnabled && !drMode.IsActive() {
+		log.InfoC(ctx, "MaaS operator is not started: DR standby must not write instance registrations")
+	}
+	operatorDone := operator.Start(ctx, operator.Config{
+		Enabled:                operatorEnabled && drMode.IsActive(),
+		CloudNamespace:         os.Getenv("CLOUD_NAMESPACE"),
 		Kafka:                  kafkaInstanceService,
 		Rabbit:                 rabbitInstanceService,
 		ResyncInterval:         operator.DurationSetting(koanf.String("maas.instance.resync.interval"), 10*time.Minute),
@@ -227,6 +240,10 @@ func main() {
 		DefaultRabbitNamespace: koanf.String("default.rabbit.instance"),
 		EventsEnabled:          koanf.Bool("k8s.events.enabled"),
 	})
+	go func() {
+		<-operatorDone
+		close(operatorStopped)
+	}()
 
 	serverBind := configloader.GetOrDefaultString("http.server.bind", ":8080")
 	log.InfoC(ctx, "Starting server on %v", serverBind)

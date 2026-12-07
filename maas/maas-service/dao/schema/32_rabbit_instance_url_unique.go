@@ -34,11 +34,12 @@ func init() {
 			return sharedRabbitUrlsError(shared)
 		}
 
+		// A trailing slash does not make a URL different, as in the operator's URL matching.
 		log.InfoC(ctx, "Creating unique indexes on 'rabbit_instances' api_url and amqp_url...")
-		if _, err := db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS ` + RabbitApiUrlUniqueIndex + ` ON rabbit_instances (api_url)`); err != nil {
+		if _, err := db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS ` + RabbitApiUrlUniqueIndex + ` ON rabbit_instances (rtrim(api_url, '/'))`); err != nil {
 			return err
 		}
-		if _, err := db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS ` + RabbitAmqpUrlUniqueIndex + ` ON rabbit_instances (amqp_url)`); err != nil {
+		if _, err := db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS ` + RabbitAmqpUrlUniqueIndex + ` ON rabbit_instances (rtrim(amqp_url, '/'))`); err != nil {
 			return err
 		}
 
@@ -50,11 +51,11 @@ func init() {
 func findSharedRabbitUrls(db migrations.DB) ([]sharedRabbitUrl, error) {
 	var shared []sharedRabbitUrl
 	_, err := db.Query(&shared, `
-		SELECT 'api_url' AS col, api_url AS url, string_agg(id, ', ' ORDER BY id) AS ids
-		FROM rabbit_instances GROUP BY api_url HAVING count(*) > 1
+		SELECT 'api_url' AS col, rtrim(api_url, '/') AS url, string_agg(id, ', ' ORDER BY id) AS ids
+		FROM rabbit_instances GROUP BY rtrim(api_url, '/') HAVING count(*) > 1
 		UNION ALL
-		SELECT 'amqp_url' AS col, amqp_url AS url, string_agg(id, ', ' ORDER BY id) AS ids
-		FROM rabbit_instances GROUP BY amqp_url HAVING count(*) > 1
+		SELECT 'amqp_url' AS col, rtrim(amqp_url, '/') AS url, string_agg(id, ', ' ORDER BY id) AS ids
+		FROM rabbit_instances GROUP BY rtrim(amqp_url, '/') HAVING count(*) > 1
 		ORDER BY col DESC, url`)
 	return shared, err
 }

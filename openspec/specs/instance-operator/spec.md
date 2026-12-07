@@ -8,8 +8,9 @@ Operator runtime: Lease, Watch, claim, reconcile, Events, and Helm enablement. C
 
 ### Requirement: Operator enablement
 
-The system SHALL run Watch and ProcessCR only when `OPERATOR_ENABLED` is true and this replica holds Lease
-`maas-operator-leader` in `CLOUD_NAMESPACE`.
+The system SHALL run Watch and ProcessCR only when `OPERATOR_ENABLED` is true, the MaaS DR mode is active, and this
+replica holds Lease `maas-operator-leader` in `CLOUD_NAMESPACE`. On shutdown the database SHALL be closed only after
+the manager stops, or after a bounded wait.
 
 #### Scenario: Operator disabled
 
@@ -17,6 +18,12 @@ The system SHALL run Watch and ProcessCR only when `OPERATOR_ENABLED` is true an
 - WHEN a client Register/Updates an instance through manager REST
 - THEN the request SHALL succeed as today
 - AND no Unregister SHALL run because the operator is off
+
+#### Scenario: DR standby
+
+- GIVEN `OPERATOR_ENABLED` is true and MaaS runs in DR standby mode
+- WHEN `maas-service` starts
+- THEN the operator SHALL NOT start and SHALL NOT Register or Update instances
 
 #### Scenario: Operator enabled, non-leader replica
 
@@ -44,14 +51,15 @@ change.
 
 #### Scenario: Secret or health-check failure
 
-- GIVEN a claimed CR whose Secret is missing or whose Register/Update health-check returns 400
+- GIVEN a claimed CR whose Secret is missing, whose Register/Update health-check returns 400, or whose namespace is
+  owned by another CR of the same kind (`DuplicateNamespace`)
 - WHEN ProcessCR returns an error
 - THEN the workqueue SHALL retry from a 1s base, doubling, cap 5m, with jitter
 - AND a previous good PG row SHALL NOT be Unregistered because of `HealthCheckFailed`
 
 #### Scenario: Invalid spec
 
-- GIVEN `InvalidSpec`, `DuplicateInstanceName` or `DuplicateNamespace`
+- GIVEN `InvalidSpec` or `DuplicateInstanceName`
 - WHEN ProcessCR finishes
 - THEN `Stalled` SHALL be True
 - AND the key SHALL NOT be requeued until a CR change (spec or refresh annotation)
@@ -117,7 +125,8 @@ the `Ready` / `Stalled` reason strings. The `Default` condition SHALL be status-
 
 When `restrictedEnvironment` is true, the chart SHALL skip ClusterRole and ClusterRoleBinding. Those SHALL be applied
 out of band. Instance CRDs SHALL NOT be in the chart (platform zero wave installs `crds/` before MaaS). Watch SHALL
-remain cluster-wide.
+remain cluster-wide, filtered on `spec.operatorNamespace` with a field selector. Secrets SHALL be read with `get`
+only and SHALL NOT be cached.
 
 #### Scenario: Restricted env without ClusterRole
 
