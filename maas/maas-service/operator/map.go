@@ -2,6 +2,7 @@ package operator
 
 import (
 	"net"
+	"reflect"
 	"sort"
 	"strings"
 
@@ -189,4 +190,67 @@ func brokerHost(server string) string {
 
 func rabbitURLKey(raw string) string {
 	return strings.TrimRight(strings.TrimSpace(raw), "/")
+}
+
+// kafkaRowDrift returns the names of fields where the row owned by cr no longer matches mapped,
+// or nil when they match. Default is left to the Default condition.
+func kafkaRowDrift(rows []model.KafkaInstance, cr *maasv1.KafkaInstance, mapped *model.KafkaInstance) []string {
+	for _, row := range rows {
+		if row.CRNamespace != cr.Namespace || row.CRName != cr.Name {
+			continue
+		}
+		if row.Id != cr.Status.Alias {
+			return []string{"id"}
+		}
+		var fields []string
+		if row.MaasProtocol != mapped.MaasProtocol {
+			fields = append(fields, "maasProtocol")
+		}
+		if !sameOrBothEmpty(row.Addresses, mapped.Addresses) {
+			fields = append(fields, "addresses")
+		}
+		if row.CACert != mapped.CACert {
+			fields = append(fields, "caCert")
+		}
+		if !sameOrBothEmpty(row.Credentials, mapped.Credentials) {
+			fields = append(fields, "credentials")
+		}
+		return fields
+	}
+	return []string{"row"}
+}
+
+// rabbitRowDrift is kafkaRowDrift for RabbitInstance. URLs are compared without trailing slashes,
+// as the registration validator strips them.
+func rabbitRowDrift(rows []model.RabbitInstance, cr *maasv1.RabbitInstance, mapped *model.RabbitInstance) []string {
+	for _, row := range rows {
+		if row.CRNamespace != cr.Namespace || row.CRName != cr.Name {
+			continue
+		}
+		if row.Id != cr.Status.Alias {
+			return []string{"id"}
+		}
+		var fields []string
+		if rabbitURLKey(row.ApiUrl) != rabbitURLKey(mapped.ApiUrl) {
+			fields = append(fields, "apiUrl")
+		}
+		if rabbitURLKey(row.AmqpUrl) != rabbitURLKey(mapped.AmqpUrl) {
+			fields = append(fields, "amqpUrl")
+		}
+		if row.User != mapped.User {
+			fields = append(fields, "user")
+		}
+		if row.Password != mapped.Password {
+			fields = append(fields, "password")
+		}
+		return fields
+	}
+	return []string{"row"}
+}
+
+func sameOrBothEmpty[K comparable, V any](stored, mapped map[K]V) bool {
+	if len(stored) == 0 && len(mapped) == 0 {
+		return true
+	}
+	return reflect.DeepEqual(stored, mapped)
 }

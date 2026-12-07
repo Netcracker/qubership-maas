@@ -79,9 +79,11 @@ func TestRabbitSkippedApplyStillAppliesNewDefaultParam(t *testing.T) {
 	ctx := context.Background()
 	cl := instanceClient(rabbitCR(), rabbitSecret())
 	svc := mock_instance.NewMockRabbitInstanceService(gomock.NewController(t))
-	svc.EXPECT().GetRabbitInstances(gomock.Any()).Return(&[]model.RabbitInstance{{Id: "rabbit-infra", CRNamespace: "rabbit-infra", CRName: "main", Default: true}}, nil)
+	rows := []model.RabbitInstance{{Id: "rabbit-infra", CRNamespace: "rabbit-infra", CRName: "main", Default: true}}
+	svc.EXPECT().GetRabbitInstances(gomock.Any()).Return(&rows, nil).Times(2)
 	svc.EXPECT().Update(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, inst *model.RabbitInstance) (*model.RabbitInstance, error) {
 		assert.True(t, inst.Default, "update keeps the stored default flag")
+		rows = []model.RabbitInstance{*inst}
 		return inst, nil
 	})
 	svc.EXPECT().GetDefault(gomock.Any()).Return(&model.RabbitInstance{Id: "legacy", Default: true}, nil).Times(2)

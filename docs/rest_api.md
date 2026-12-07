@@ -168,7 +168,8 @@ This API allows to update connection properties for RabbitMQ instance in Maas.
     ```
 
     *Http code*: `409` - `cr_namespace` is set and `OPERATOR_ENABLED` is `true`. Change the `RabbitInstance` CR, or
-    delete the CR. Delete keeps the PostgreSQL row and clears `cr_namespace`
+    delete the CR. Delete keeps the PostgreSQL row and clears `cr_namespace`. A change made to a linked row outside
+    the operator is overwritten from the CR on the next resync (every 10 minutes)
     *Response body:*
 
     ```json
@@ -1189,7 +1190,8 @@ This API allows to update connection properties for Kafka instance in Maas.
     ```
 
     *Http code*: `409` - `cr_namespace` is set and `OPERATOR_ENABLED` is `true`. Change the `KafkaInstance` CR, or
-    delete the CR. Delete keeps the PostgreSQL row and clears `cr_namespace`
+    delete the CR. Delete keeps the PostgreSQL row and clears `cr_namespace`. A change made to a linked row outside
+    the operator is overwritten from the CR on the next resync (every 10 minutes)
     *Response body:*
 
     ```json

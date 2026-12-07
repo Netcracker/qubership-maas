@@ -149,8 +149,10 @@ func TestSkippedApplyStillAppliesNewDefaultParam(t *testing.T) {
 	ctx := context.Background()
 	cl := instanceClient(plaintextKafka("ns-a", "ns-a"))
 	svc := mock_instance.NewMockKafkaInstanceService(gomock.NewController(t))
-	svc.EXPECT().GetKafkaInstances(gomock.Any()).Return(&[]model.KafkaInstance{}, nil)
+	rows := []model.KafkaInstance{}
+	svc.EXPECT().GetKafkaInstances(gomock.Any()).Return(&rows, nil).AnyTimes()
 	svc.EXPECT().Register(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, inst *model.KafkaInstance) (*model.KafkaInstance, error) {
+		rows = []model.KafkaInstance{*inst}
 		return inst, nil
 	})
 	svc.EXPECT().GetDefault(gomock.Any()).Return(&model.KafkaInstance{Id: "legacy", Default: true}, nil).Times(2)
@@ -177,8 +179,10 @@ func TestEventTypesFollowReasonChanges(t *testing.T) {
 	secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "creds", Namespace: "kafka-infra"}, Data: map[string][]byte{secretKeyUsername: []byte("app")}}
 	cl := instanceClient(cr, secret)
 	svc := mock_instance.NewMockKafkaInstanceService(gomock.NewController(t))
-	svc.EXPECT().GetKafkaInstances(gomock.Any()).Return(&[]model.KafkaInstance{}, nil)
+	rows := []model.KafkaInstance{}
+	svc.EXPECT().GetKafkaInstances(gomock.Any()).Return(&rows, nil).AnyTimes()
 	svc.EXPECT().Register(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, inst *model.KafkaInstance) (*model.KafkaInstance, error) {
+		rows = []model.KafkaInstance{*inst}
 		return inst, nil
 	})
 	expectKafkaDefault(svc, "kafka-infra")

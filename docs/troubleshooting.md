@@ -328,6 +328,12 @@ While the operator is enabled, manager REST cannot update a row whose
 `cr_namespace` is set. Change the custom resource, or use this annotation
 to re-read Secrets now.
 
+If the row was changed outside the operator (deleted, ownership cleared,
+or edited after a downgrade or database restore), the next resync applies
+the custom resource again and logs
+`row differs from custom resource (<fields>), applying again`. The
+annotation repairs it without waiting for the resync.
+
 ## KafkaInstance or RabbitInstance phase
 
 `kubectl get kafkainstances` / `kubectl get rabbitinstances`. `status.alias` is the PostgreSQL id

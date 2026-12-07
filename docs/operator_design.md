@@ -98,7 +98,7 @@ flowchart TD
   del -->|"no: live CR"| claim{"Does this MaaS install claim the CR?\n(we own spec.operatorNamespace)"}
   claim -->|"no"| stop["Stop. Do not PATCH status"]
   claim -->|"yes"| secrets["Read Secrets (every reconcile, no Secret Watch)"]
-  secrets --> stale{"Spec, Secret resourceVersion, or refresh annotation changed,\nReady not True, or 10m resync?"}
+  secrets --> stale{"Spec, Secret resourceVersion, or refresh annotation changed,\nReady not True, or owned PG row differs?"}
   stale -->|no| skip["Skip apply. Keep status"]
   stale -->|yes| val["Validate spec. Map to KafkaInstance or RabbitInstance"]
   val --> claimed{"A CR-managed row already has this namespace?"}
@@ -128,7 +128,8 @@ flowchart TD
   Secret `resourceVersion`s seen at the last apply, never secret bytes; a different revision means MaaS Update.
 - **Periodic resync every 10 minutes.** Each claimed instance CR is reconciled again (`MAAS_INSTANCE_RESYNC_INTERVAL`,
   default `10m`) even when spec and Secrets did not change. Re-reads Secrets (this is how rotated credentials arrive),
-  refreshes the `Default` condition from PG (install default names), and retries SecretError. An unparsable or
+  refreshes the `Default` condition from PG (install default names), retries SecretError, and compares the owned PG
+row with the CR (one SELECT); a missing, re-owned, or edited row is applied again. An unparsable or
   non-positive value is logged and the default applies. When ProcessCR runs and backoff: [Reconcile](#reconcile).
 - **Force a refresh** after rotating a Secret, instead of waiting for the resync: change the
   `maas.netcracker.com/refresh` annotation on the CR. It does not bump `generation`, so the CR informer must not filter
@@ -254,8 +255,12 @@ restrictedEnvironment: true    # default false
 
 Leader only. Claimed CRs (`operatorNamespace == CLOUD_NAMESPACE`). Secrets are read on every reconcile. Skip apply if
 spec, Secret `resourceVersion`s (vs `status.secretRevisions`) and the refresh annotation are unchanged and `Ready=True`.
-The resync skips too, so a row changed outside the operator (a downgrade, or a REST write that raced the lock) is
-restored only by the refresh annotation or the next spec or Secret change.
+Before skipping, ProcessCR lists the PG rows (one SELECT, also reused by resolve) and compares the row the CR owns:
+id equals `status.alias`, plus the fields the CR sets (Kafka: protocol, addresses, CA cert, credentials; Rabbit: API
+and AMQP URL without trailing slash, user, password). `Default` is left to the Default condition. A missing row, a
+cleared or different owner, or a differing field logs a Warn with the field names and applies again, so a row changed
+outside the operator (a downgrade, a REST write that raced the lock, a DB restore) is repaired by the next resync.
+Register or Update, with its broker health check, runs only on drift.
 
 #### When
 
@@ -263,7 +268,7 @@ restored only by the refresh annotation or the next spec or Secret change.
 | --------- | ----- |
 | CR create / spec edit / Terminating | Informer Watch `KafkaInstance` / `RabbitInstance` |
 | Refresh annotation | `maas.netcracker.com/refresh` changed (CR Watch). Forces apply now, e.g. after a Secret rotation. Does not bump `generation`. |
-| Periodic resync | `MAAS_INSTANCE_RESYNC_INTERVAL`, default `10m`. Re-read Secrets (picks up rotation), refresh the `Default` condition. An unchanged `Ready=True` CR is not applied again. |
+| Periodic resync | `MAAS_INSTANCE_RESYNC_INTERVAL`, default `10m`. Re-read Secrets (picks up rotation), refresh the `Default` condition, compare the owned PG row. An unchanged `Ready=True` CR with a matching row is not applied again. |
 | Secret data change | **Not a trigger.** No Secret Watch. Seen on the next reconcile from a row above. |
 | Error return | Transient. Workqueue rate limiter (below). |
 

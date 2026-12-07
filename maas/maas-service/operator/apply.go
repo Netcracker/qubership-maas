@@ -50,16 +50,20 @@ func (r *KafkaReconciler) apply(ctx context.Context, cr *maasv1.KafkaInstance) (
 	if err != nil {
 		return r.finishKafka(ctx, cr, failureDecision(err))
 	}
-	if skipApply(cr.Status, cr.Generation, secretResourceVersions) {
-		// DEFAULT_KAFKA_INSTANCE can change on the MaaS process without a custom resource change.
-		if err := r.refreshKafkaDefault(ctx, cr); err != nil {
-			return ctrl.Result{}, err
-		}
-		return ctrl.Result{RequeueAfter: r.resyncInterval()}, nil
-	}
 	existingInstances, err := r.Kafka.GetKafkaInstances(ctx)
 	if err != nil {
 		return r.finishKafka(ctx, cr, failureDecision(err))
+	}
+	if skipApply(cr.Status, cr.Generation, secretResourceVersions) {
+		driftFields := kafkaRowDrift(listedInstances(existingInstances), cr, mappedInstanceRegistration)
+		if len(driftFields) == 0 {
+			// DEFAULT_KAFKA_INSTANCE can change on the MaaS process without a custom resource change.
+			if err := r.refreshKafkaDefault(ctx, cr); err != nil {
+				return ctrl.Result{}, err
+			}
+			return ctrl.Result{RequeueAfter: r.resyncInterval()}, nil
+		}
+		log.WarnC(ctx, "KafkaInstance %s/%s: row differs from custom resource (%s), applying again", cr.Namespace, cr.Name, strings.Join(driftFields, ","))
 	}
 	instanceBinding := resolveKafkaInstance(
 		listedInstances(existingInstances),
@@ -121,16 +125,20 @@ func (r *RabbitReconciler) apply(ctx context.Context, cr *maasv1.RabbitInstance)
 	if err != nil {
 		return r.finishRabbit(ctx, cr, failureDecision(err))
 	}
-	if skipApply(cr.Status, cr.Generation, secretResourceVersions) {
-		// DEFAULT_RABBIT_INSTANCE can change on the MaaS process without a custom resource change.
-		if err := r.refreshRabbitDefault(ctx, cr); err != nil {
-			return ctrl.Result{}, err
-		}
-		return ctrl.Result{RequeueAfter: r.resyncInterval()}, nil
-	}
 	existingInstances, err := r.Rabbit.GetRabbitInstances(ctx)
 	if err != nil {
 		return r.finishRabbit(ctx, cr, failureDecision(err))
+	}
+	if skipApply(cr.Status, cr.Generation, secretResourceVersions) {
+		driftFields := rabbitRowDrift(listedInstances(existingInstances), cr, mappedInstanceRegistration)
+		if len(driftFields) == 0 {
+			// DEFAULT_RABBIT_INSTANCE can change on the MaaS process without a custom resource change.
+			if err := r.refreshRabbitDefault(ctx, cr); err != nil {
+				return ctrl.Result{}, err
+			}
+			return ctrl.Result{RequeueAfter: r.resyncInterval()}, nil
+		}
+		log.WarnC(ctx, "RabbitInstance %s/%s: row differs from custom resource (%s), applying again", cr.Namespace, cr.Name, strings.Join(driftFields, ","))
 	}
 	instanceBinding := resolveRabbitInstance(
 		listedInstances(existingInstances),

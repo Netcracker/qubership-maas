@@ -60,14 +60,22 @@ change.
 
 The leader SHALL reconcile each claimed instance CR on interval `MAAS_INSTANCE_RESYNC_INTERVAL` (default 10m) even when
 spec and Secrets did not change. The resync SHALL re-read Secrets; it is how rotated credentials arrive without a
-manual step. An unparsable or non-positive interval SHALL be logged and the default used. The resync SHALL NOT apply
-an unchanged `Ready=True` CR again; a row changed outside the operator is restored with the refresh annotation.
+manual step. An unparsable or non-positive interval SHALL be logged and the default used. For an unchanged
+`Ready=True` CR, the resync SHALL list the PostgreSQL rows and compare the row the CR owns with the fields the CR sets.
+It SHALL apply again only when that row is missing, has a different id, or differs in those fields.
 
 #### Scenario: Skip apply
 
-- GIVEN spec, Secret `resourceVersion`s and the refresh annotation unchanged, and `Ready=True`
+- GIVEN spec, Secret `resourceVersion`s and the refresh annotation unchanged, `Ready=True`, and the owned row matches
 - WHEN a CR Watch event fires or the resync runs
 - THEN ProcessCR SHALL skip apply, keep status, and refresh only the `Default` condition
+
+#### Scenario: Row changed outside the operator
+
+- GIVEN an unchanged `Ready=True` CR whose row was deleted, lost its ownership, or was edited in PostgreSQL
+- WHEN the resync runs
+- THEN ProcessCR SHALL log a warning naming the differing fields (never values) and SHALL Register or Update the row
+  from the CR
 
 ### Requirement: Refresh annotation
 

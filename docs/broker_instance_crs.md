@@ -48,8 +48,10 @@ render operator ClusterRole. Turning it off does not unregister rows. Rows keep 
 on locks them again.
 
 A registered custom resource is reconciled again every 10 minutes (`MAAS_INSTANCE_RESYNC_INTERVAL`). That re-reads
-Secrets and refreshes `DEFAULT`. It is not a chart value. To apply sooner, use
-[Apply immediately](#apply-immediately).
+Secrets, refreshes `DEFAULT`, and compares the PostgreSQL row linked to the custom resource with it. On every cycle,
+if that row drifted (deleted, ownership cleared, or edited outside the operator), the operator writes it again from the
+custom resource. The custom resource is the source of truth for a linked row. The interval is not a chart value. To
+apply sooner, use [Apply immediately](#apply-immediately).
 
 ## Secret access
 
@@ -213,9 +215,10 @@ kubectl annotate kafkainstance <name> -n <namespace> maas.netcracker.com/refresh
 kubectl annotate rabbitinstance <name> -n <namespace> maas.netcracker.com/refresh="$(date +%s)" --overwrite
 ```
 
-The resync does not write an unchanged, registered custom resource to MaaS again. If the registration was changed
-outside the operator, for example through REST after a downgrade to a MaaS version without the operator, set the
-annotation after upgrading back so the custom resource overwrites the row.
+The resync does not write an unchanged, registered custom resource to MaaS again while its PostgreSQL row still
+matches. If the row was deleted, lost its ownership, or was edited outside the operator (for example through REST after
+a downgrade, or by a database restore), the next resync logs a warning with the differing field names and applies the
+custom resource again. Use the annotation to repair it without waiting.
 
 ## Status and troubleshooting
 
@@ -230,7 +233,8 @@ annotation after upgrading back so the custom resource overwrites the row.
 - A successful register adds finalizer `maas.netcracker.com/instance`.
 - Operator log lines show `class=operator` and `request_id=operator-<uuid>`. Each apply gets a new id and writes it to
   `status.lastRequestId`. To find the apply that last wrote status, grep the MaaS log for that value. A skipped resync
-  writes no status and logs nothing.
+  writes no status and logs nothing. A resync that finds the row changed logs
+  `row differs from custom resource (<fields>), applying again`.
 
 | `PHASE` | `READY` reason | What to do |
 | --- | --- | --- |
