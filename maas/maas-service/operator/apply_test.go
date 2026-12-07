@@ -3,10 +3,12 @@ package operator
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/golang/mock/gomock"
+	"github.com/netcracker/qubership-core-lib-go/v3/logging"
 	"github.com/netcracker/qubership-maas/model"
 	"github.com/netcracker/qubership-maas/msg"
 	maasv1 "github.com/netcracker/qubership-maas/operator/api/v1"
@@ -28,7 +30,9 @@ func TestApplyRegistersAndSetsAlias(t *testing.T) {
 	cl := instanceClient(cr)
 	svc := mock_instance.NewMockKafkaInstanceService(gomock.NewController(t))
 	svc.EXPECT().GetKafkaInstances(gomock.Any()).Return(&[]model.KafkaInstance{}, nil)
-	svc.EXPECT().Register(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, inst *model.KafkaInstance) (*model.KafkaInstance, error) {
+	var registerCtx context.Context
+	svc.EXPECT().Register(gomock.Any(), gomock.Any()).DoAndReturn(func(callCtx context.Context, inst *model.KafkaInstance) (*model.KafkaInstance, error) {
+		registerCtx = callCtx
 		assert.Equal(t, "kafka-infra", inst.Id)
 		assert.False(t, inst.Default)
 		assert.Equal(t, "kafka-infra", inst.CRNamespace)
@@ -46,7 +50,8 @@ func TestApplyRegistersAndSetsAlias(t *testing.T) {
 	require.NoError(t, cl.Get(ctx, types.NamespacedName{Namespace: "kafka-infra", Name: "kafka-main"}, stored))
 	assert.Equal(t, "kafka-infra", stored.Status.Alias)
 	assert.Equal(t, phaseSucceeded, stored.Status.Phase)
-	assert.NotEmpty(t, stored.Status.LastRequestId)
+	assert.True(t, strings.HasPrefix(stored.Status.LastRequestId, "operator-"))
+	assert.Equal(t, stored.Status.LastRequestId, registerCtx.Value(logging.RequestIdContextName), "log lines and status share the request id")
 	ready := meta.FindStatusCondition(stored.Status.Conditions, conditionReady)
 	require.NotNil(t, ready)
 	assert.Equal(t, reasonRegistered, ready.Reason)
@@ -182,12 +187,15 @@ func TestApplySkipThenRefreshThenRotation(t *testing.T) {
 	reconciler := &KafkaReconciler{Client: cl, CloudNamespace: "maas", Kafka: svc, ResyncInterval: time.Minute}
 	_, err := reconciler.Reconcile(ctx, request("kafka-infra", "kafka-main"))
 	require.NoError(t, err)
+	stored := &maasv1.KafkaInstance{}
+	require.NoError(t, cl.Get(ctx, types.NamespacedName{Namespace: "kafka-infra", Name: "kafka-main"}, stored))
+	registerRequestID := stored.Status.LastRequestId
 	_, err = reconciler.Reconcile(ctx, request("kafka-infra", "kafka-main"))
 	require.NoError(t, err)
 	assert.Zero(t, updated, "unchanged Ready instance skips apply")
 
-	stored := &maasv1.KafkaInstance{}
 	require.NoError(t, cl.Get(ctx, types.NamespacedName{Namespace: "kafka-infra", Name: "kafka-main"}, stored))
+	assert.Equal(t, registerRequestID, stored.Status.LastRequestId, "a skip writes no status")
 	if stored.Annotations == nil {
 		stored.Annotations = map[string]string{}
 	}
@@ -196,6 +204,8 @@ func TestApplySkipThenRefreshThenRotation(t *testing.T) {
 	_, err = reconciler.Reconcile(ctx, request("kafka-infra", "kafka-main"))
 	require.NoError(t, err)
 	assert.Equal(t, 1, updated)
+	require.NoError(t, cl.Get(ctx, types.NamespacedName{Namespace: "kafka-infra", Name: "kafka-main"}, stored))
+	assert.NotEqual(t, registerRequestID, stored.Status.LastRequestId, "every apply gets a new request id")
 
 	require.NoError(t, cl.Get(ctx, types.NamespacedName{Namespace: "kafka-infra", Name: "creds"}, secret))
 	secret.Data[secretKeyPassword] = []byte("two")
@@ -250,7 +260,9 @@ func TestApplyRegistersRabbit(t *testing.T) {
 	cl := instanceClient(cr, secret)
 	svc := mock_instance.NewMockRabbitInstanceService(gomock.NewController(t))
 	svc.EXPECT().GetRabbitInstances(gomock.Any()).Return(&[]model.RabbitInstance{}, nil)
-	svc.EXPECT().Register(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, inst *model.RabbitInstance) (*model.RabbitInstance, error) {
+	var registerCtx context.Context
+	svc.EXPECT().Register(gomock.Any(), gomock.Any()).DoAndReturn(func(callCtx context.Context, inst *model.RabbitInstance) (*model.RabbitInstance, error) {
+		registerCtx = callCtx
 		assert.Equal(t, "rabbit-infra", inst.Id)
 		assert.Equal(t, "guest", inst.User)
 		assert.Equal(t, "rabbit-infra", inst.CRNamespace)
@@ -267,6 +279,8 @@ func TestApplyRegistersRabbit(t *testing.T) {
 	require.NoError(t, cl.Get(ctx, types.NamespacedName{Namespace: "rabbit-infra", Name: "main"}, stored))
 	assert.Equal(t, "rabbit-infra", stored.Status.Alias)
 	assert.Equal(t, reasonRegistered, meta.FindStatusCondition(stored.Status.Conditions, conditionReady).Reason)
+	assert.True(t, strings.HasPrefix(stored.Status.LastRequestId, "operator-"))
+	assert.Equal(t, stored.Status.LastRequestId, registerCtx.Value(logging.RequestIdContextName))
 	assert.Equal(t, reasonForcedDefault, meta.FindStatusCondition(stored.Status.Conditions, conditionDefault).Reason)
 	assert.Contains(t, stored.Finalizers, instanceFinalizer)
 	assert.NotEmpty(t, stored.Status.SecretRevisions["rabbit"])

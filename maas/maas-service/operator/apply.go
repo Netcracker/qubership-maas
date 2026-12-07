@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
+	"github.com/netcracker/qubership-core-lib-go/v3/logging"
 	"github.com/netcracker/qubership-maas/msg"
 	maasv1 "github.com/netcracker/qubership-maas/operator/api/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -77,8 +77,10 @@ func (r *KafkaReconciler) apply(ctx context.Context, cr *maasv1.KafkaInstance) (
 	var writeErr error
 	switch instanceBinding.action {
 	case registerInstance:
+		log.InfoC(ctx, "KafkaInstance %s/%s: apply generation=%d action=register instance=%s", cr.Namespace, cr.Name, cr.Generation, instanceBinding.instanceID)
 		_, writeErr = r.Kafka.Register(ctx, mappedInstanceRegistration)
 	case updateInstance:
+		log.InfoC(ctx, "KafkaInstance %s/%s: apply generation=%d action=update instance=%s", cr.Namespace, cr.Name, cr.Generation, instanceBinding.instanceID)
 		_, writeErr = r.Kafka.Update(ctx, mappedInstanceRegistration)
 	}
 	if writeErr != nil {
@@ -146,8 +148,10 @@ func (r *RabbitReconciler) apply(ctx context.Context, cr *maasv1.RabbitInstance)
 	var writeErr error
 	switch instanceBinding.action {
 	case registerInstance:
+		log.InfoC(ctx, "RabbitInstance %s/%s: apply generation=%d action=register instance=%s", cr.Namespace, cr.Name, cr.Generation, instanceBinding.instanceID)
 		_, writeErr = r.Rabbit.Register(ctx, mappedInstanceRegistration)
 	case updateInstance:
+		log.InfoC(ctx, "RabbitInstance %s/%s: apply generation=%d action=update instance=%s", cr.Namespace, cr.Name, cr.Generation, instanceBinding.instanceID)
 		_, writeErr = r.Rabbit.Update(ctx, mappedInstanceRegistration)
 	}
 	if writeErr != nil {
@@ -193,8 +197,6 @@ type applyDecision struct {
 	secretResourceVersions map[string]string
 	// stamp writes observedGeneration and secretRevisions. A transient failure leaves them unchanged.
 	stamp bool
-	// requestID is the new UUID stored in status.lastRequestId.
-	requestID string
 	// defaultCondition is the Default status condition. Nil before any row is default.
 	defaultCondition *metav1.Condition
 }
@@ -211,7 +213,6 @@ func successDecision(instanceID string, secretResourceVersions map[string]string
 		setAlias:               true,
 		secretResourceVersions: secretResourceVersions,
 		stamp:                  true,
-		requestID:              uuid.NewString(),
 	}
 }
 
@@ -224,7 +225,6 @@ func stalledDecision(failure *applyFailure, secretResourceVersions map[string]st
 		phase:                  phaseInvalidConfiguration,
 		secretResourceVersions: secretResourceVersions,
 		stamp:                  true,
-		requestID:              uuid.NewString(),
 	}
 }
 
@@ -234,7 +234,6 @@ func failureDecision(err error) applyDecision {
 		stalled:   metav1.ConditionFalse,
 		phase:     phaseBackingOff,
 		transient: true,
-		requestID: uuid.NewString(),
 		message:   "apply failed",
 		reason:    reasonHealthCheckFailed,
 	}
@@ -314,6 +313,7 @@ func (r *KafkaReconciler) finishKafka(ctx context.Context, cr *maasv1.KafkaInsta
 	if err := patchStatus(ctx, r.Client, cr, &cr.Status, decision); err != nil {
 		return ctrl.Result{}, err
 	}
+	logResult(ctx, "KafkaInstance", cr, previous, decision)
 	emitInstanceEvent(r.Recorder, cr, previous, decision)
 	return decision.result(r.resyncInterval())
 }
@@ -323,8 +323,20 @@ func (r *RabbitReconciler) finishRabbit(ctx context.Context, cr *maasv1.RabbitIn
 	if err := patchStatus(ctx, r.Client, cr, &cr.Status, decision); err != nil {
 		return ctrl.Result{}, err
 	}
+	logResult(ctx, "RabbitInstance", cr, previous, decision)
 	emitInstanceEvent(r.Recorder, cr, previous, decision)
 	return decision.result(r.resyncInterval())
+}
+
+// logResult logs every successful write and every new failure reason. A retry with the
+// reason already in status is not logged again; Reconcile logs the returned error.
+func logResult(ctx context.Context, kind string, cr client.Object, previousReason string, decision applyDecision) {
+	switch {
+	case decision.reason == reasonRegistered:
+		log.InfoC(ctx, "%s %s/%s: %s %s instance=%s", kind, cr.GetNamespace(), cr.GetName(), decision.phase, decision.reason, decision.alias)
+	case decision.stalled == metav1.ConditionTrue || decision.reason != previousReason:
+		log.WarnC(ctx, "%s %s/%s: %s %s: %s", kind, cr.GetNamespace(), cr.GetName(), decision.phase, decision.reason, decision.message)
+	}
 }
 
 func readyReason(status maasv1.OperatorStatus) string {
@@ -348,7 +360,7 @@ func (d applyDecision) result(resync time.Duration) (ctrl.Result, error) {
 func patchStatus(ctx context.Context, writer client.Client, obj client.Object, status *maasv1.OperatorStatus, decision applyDecision) error {
 	base := obj.DeepCopyObject().(client.Object)
 	status.Phase = decision.phase
-	status.LastRequestId = decision.requestID
+	status.LastRequestId, _ = ctx.Value(logging.RequestIdContextName).(string)
 	if decision.setAlias {
 		status.Alias = decision.alias
 	}

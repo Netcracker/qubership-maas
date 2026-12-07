@@ -429,7 +429,7 @@ spec:
 status:
   phase: BackingOff                    # kubectl column only. Processing | Succeeded | BackingOff | InvalidConfiguration. Automate on conditions, not phase
   alias: kafka-infra                   # PostgreSQL instance id. Equals namespace after a new Register; kept REST id after adopt
-  lastRequestId: "req-3f8c"            # ProcessCR generates X-Request-Id and PATCHes it (no HTTP header)
+  lastRequestId: "operator-3f8c..."    # request_id of the last apply in the MaaS log (no HTTP header)
   secretRevisions:                     # Secret resourceVersions. Never secret bytes
     kafka-ca: "184291"
     kafka-admin: "184310"
@@ -720,7 +720,7 @@ spec:
 status:
   phase: Succeeded
   alias: rabbit-infra                  # PostgreSQL instance id. Equals namespace after a new Register; kept REST id after adopt
-  lastRequestId: "req-22010"
+  lastRequestId: "operator-22010..."
   secretRevisions:
     rabbit-admin: "22001"
   conditions:
@@ -822,7 +822,7 @@ Shared by `KafkaInstance` and `RabbitInstance`. ProcessCR PATCHes it. Do not put
 | `status.phase` | `Processing` \| `Succeeded` \| `BackingOff` \| `InvalidConfiguration`. kubectl only. |
 | `status.conditions` | `Ready`, `Stalled`, `Default` (`metav1.Condition`, list-type map keyed by `type`). |
 | `status.alias` | PostgreSQL instance id used by designators, topic/vhost `instanceId`, and manager REST. Set once a row is bound. After a new Register it equals the CR namespace. After adopt it is the kept REST id. Empty until the first successful bind. Not on spec. |
-| `status.lastRequestId` | ProcessCR `X-Request-Id` (no HTTP header). |
+| `status.lastRequestId` | `operator-<uuid>` request id of the last apply, also in MaaS log lines (no HTTP header). |
 | `status.observedGeneration` | Stamped on success or `Stalled=True`. Left behind on transient. |
 | `status.secretRevisions` | Secret `resourceVersion`s seen at the last apply. Compared on each reconcile to detect rotation. Never secret bytes. |
 
@@ -989,8 +989,10 @@ leader-only, in-process.
 - One Deployment, one process. HPA stays; do not pin `REPLICAS: 1`. The operator is a singleton *role* (Lease), not a
   singleton *pod*.
 - Apply is in-process `InstanceService`. No localhost HTTP.
-- `status.lastRequestId`: ProcessCR generates `X-Request-Id`, puts it on the Go context (InstanceService logs), PATCHes
-  the CR. Fiber `ExtractOrAttachXRequestId` is not on this path.
+- `status.lastRequestId`: each Reconcile that passes the claim check generates `operator-<uuid>` and puts it on the Go
+  context as `X-Request-Id`, so operator and InstanceService log lines print it as `request_id`. A status write stores
+  it; a skipped resync writes nothing, so the field always names the last apply. Fiber `ExtractOrAttachXRequestId` is
+  not on this path.
 - ClusterRole (cluster watch) lands on the HTTP SA.
 - Watcher panic / client-go deadlock can take REST down.
 - Already has `drMode`.

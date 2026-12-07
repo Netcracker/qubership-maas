@@ -228,6 +228,9 @@ annotation after upgrading back so the custom resource overwrites the row.
   `HealthCheckFailed`, `DuplicateNamespace`, `DuplicateInstanceName`, and `InvalidSpec` are Warning. The `Default`
   condition does not emit an Event. `K8S_EVENTS_ENABLED: false` records nothing.
 - A successful register adds finalizer `maas.netcracker.com/instance`.
+- Operator log lines show `class=operator` and `request_id=operator-<uuid>`. Each apply gets a new id and writes it to
+  `status.lastRequestId`. To find the apply that last wrote status, grep the MaaS log for that value. A skipped resync
+  writes no status and logs nothing.
 
 | `PHASE` | `READY` reason | What to do |
 | --- | --- | --- |

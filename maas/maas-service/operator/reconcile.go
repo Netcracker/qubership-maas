@@ -4,6 +4,8 @@ import (
 	"context"
 	"time"
 
+	"github.com/google/uuid"
+	"github.com/netcracker/qubership-core-lib-go/v3/logging"
 	maasv1 "github.com/netcracker/qubership-maas/operator/api/v1"
 	"github.com/netcracker/qubership-maas/service/instance"
 	"k8s.io/client-go/util/workqueue"
@@ -55,7 +57,12 @@ func (r *KafkaReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 			req.Namespace, req.Name, instance.Spec.OperatorNamespace, r.CloudNamespace)
 		return ctrl.Result{}, nil
 	}
-	return r.apply(ctx, &instance)
+	ctx = context.WithValue(ctx, logging.RequestIdContextName, "operator-"+uuid.NewString()) //nolint:staticcheck // the MaaS log format reads the request id from this string key
+	result, err := r.apply(ctx, &instance)
+	if err != nil {
+		log.ErrorC(ctx, "KafkaInstance %s/%s: reconcile failed: %v", req.Namespace, req.Name, err)
+	}
+	return result, err
 }
 
 // SetupWithManager watches every namespace with instanceWatchPredicates.
@@ -84,7 +91,12 @@ func (r *RabbitReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 			req.Namespace, req.Name, instance.Spec.OperatorNamespace, r.CloudNamespace)
 		return ctrl.Result{}, nil
 	}
-	return r.apply(ctx, &instance)
+	ctx = context.WithValue(ctx, logging.RequestIdContextName, "operator-"+uuid.NewString()) //nolint:staticcheck // the MaaS log format reads the request id from this string key
+	result, err := r.apply(ctx, &instance)
+	if err != nil {
+		log.ErrorC(ctx, "RabbitInstance %s/%s: reconcile failed: %v", req.Namespace, req.Name, err)
+	}
+	return result, err
 }
 
 // SetupWithManager watches every namespace with instanceWatchPredicates.

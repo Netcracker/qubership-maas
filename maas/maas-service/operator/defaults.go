@@ -33,6 +33,7 @@ func (r *KafkaReconciler) reconcileKafkaDefaultCondition(ctx context.Context, na
 		if _, err := r.Kafka.SetDefault(ctx, &model.KafkaInstance{Id: crInstanceID}); err != nil {
 			return nil, err
 		}
+		log.InfoC(ctx, "KafkaInstance in namespace %s: instance %s set as default (DEFAULT_KAFKA_INSTANCE)", namespace, crInstanceID)
 		currentDefaultInstanceID = crInstanceID
 	}
 	return defaultCondition(crInstanceID, namespace, r.DefaultKafkaNamespace, currentDefaultInstanceID), nil
@@ -56,6 +57,7 @@ func (r *RabbitReconciler) reconcileRabbitDefaultCondition(ctx context.Context, 
 		if _, err := r.Rabbit.SetDefault(ctx, &model.RabbitInstance{Id: crInstanceID}); err != nil {
 			return nil, err
 		}
+		log.InfoC(ctx, "RabbitInstance in namespace %s: instance %s set as default (DEFAULT_RABBIT_INSTANCE)", namespace, crInstanceID)
 		currentDefaultInstanceID = crInstanceID
 	}
 	return defaultCondition(crInstanceID, namespace, r.DefaultRabbitNamespace, currentDefaultInstanceID), nil

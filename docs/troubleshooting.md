@@ -348,6 +348,9 @@ stays empty.
 these reasons. Details:
 [KafkaInstance and RabbitInstance CRs][docs-broker-crs].
 
+Operator log lines show `class=operator`. To see what happened on the last apply, grep the
+MaaS log for the CR's `status.lastRequestId` (`request_id=operator-...`).
+
 [docs-broker-crs]: broker_instance_crs.md
 [docs-rest-api]: https://github.com/Netcracker/qubership-maas/blob/main/docs/rest_api.md
 [docs-security]: https://github.com/Netcracker/qubership-maas/blob/main/README.md#security-model

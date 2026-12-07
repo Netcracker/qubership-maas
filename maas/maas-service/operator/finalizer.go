@@ -46,13 +46,18 @@ func (r *KafkaReconciler) releaseKafka(ctx context.Context, cr *maasv1.KafkaInst
 	}
 	for _, instance := range listedInstances(stored) {
 		if instance.CRNamespace == cr.Namespace && instance.CRName == cr.Name {
+			log.InfoC(ctx, "KafkaInstance %s/%s: deleting, clearing ownership of instance %s", cr.Namespace, cr.Name, instance.Id)
 			if err := r.Kafka.ClearOperatorOwnership(ctx, instance.Id); err != nil {
 				return err
 			}
 			break
 		}
 	}
-	return removeFinalizer(ctx, r.Client, cr)
+	if err := removeFinalizer(ctx, r.Client, cr); err != nil {
+		return err
+	}
+	log.InfoC(ctx, "KafkaInstance %s/%s: finalizer removed, instance handed back to REST", cr.Namespace, cr.Name)
+	return nil
 }
 
 func (r *RabbitReconciler) releaseRabbit(ctx context.Context, cr *maasv1.RabbitInstance) error {
@@ -65,13 +70,18 @@ func (r *RabbitReconciler) releaseRabbit(ctx context.Context, cr *maasv1.RabbitI
 	}
 	for _, instance := range listedInstances(stored) {
 		if instance.CRNamespace == cr.Namespace && instance.CRName == cr.Name {
+			log.InfoC(ctx, "RabbitInstance %s/%s: deleting, clearing ownership of instance %s", cr.Namespace, cr.Name, instance.Id)
 			if err := r.Rabbit.ClearOperatorOwnership(ctx, instance.Id); err != nil {
 				return err
 			}
 			break
 		}
 	}
-	return removeFinalizer(ctx, r.Client, cr)
+	if err := removeFinalizer(ctx, r.Client, cr); err != nil {
+		return err
+	}
+	log.InfoC(ctx, "RabbitInstance %s/%s: finalizer removed, instance handed back to REST", cr.Namespace, cr.Name)
+	return nil
 }
 
 func conditionUnchanged(status maasv1.OperatorStatus, condition metav1.Condition) bool {
