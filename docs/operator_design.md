@@ -108,10 +108,11 @@ flowchart TD
   apply -->|no| reg["New instance: id = CR namespace, set cr_namespace"]
   apply -->|"yes, cr_namespace already set"| denyUrl["PATCH status Ready=False reason=InvalidSpec"]
   apply -->|"yes, cr_namespace empty"| adopt["Adopt: keep PG id, set cr_namespace"]
-  reg --> fin["Ensure finalizer on CR metadata"]
+  reg --> fin["Ensure finalizer on CR metadata before writing PostgreSQL"]
   upd --> fin
   adopt --> fin
-  fin --> patch["PATCH CR status: phase, Ready, Stalled, Default, lastRequestId, observedGeneration, secretRevisions"]
+  fin --> write["Register or Update the PostgreSQL row"]
+  write --> patch["PATCH CR status: phase, Ready, Stalled, Default, lastRequestId, observedGeneration, secretRevisions"]
   classDef tip fill:#e8f4fc,stroke:#4a90c4,color:#1a1a1a
   class en tip
 ```
@@ -125,7 +126,7 @@ flowchart TD
 - The operator does not start on a DR standby site, even with `OPERATOR_ENABLED: true`.
 - A manager that fails to start (for example, the apiserver is unreachable while the cache is built) is logged and
   started again after 30 seconds. HTTP is not affected. On shutdown, MaaS waits up to 10 seconds for the manager to
-  stop before it closes PostgreSQL.
+  stop before it closes PostgreSQL. The process waits for the shutdown hook after the HTTP listener closes.
 - Credentials for `KafkaInstance` / `RabbitInstance` are read from Kubernetes Secrets on **every reconcile**. The
   operator does **not** Watch Secrets: a Secret change alone does not enqueue the CR. A rotated Secret is picked up by
   the next reconcile (periodic resync, CR change, or the refresh annotation below). `status.secretRevisions` stores the
@@ -156,8 +157,8 @@ row with the CR (one SELECT); a missing, re-owned, or edited row is applied agai
 - **Delete keeps the PG row.** There is no `deletionPolicy`. `kubectl delete` on the CR always leaves the instance in
   PostgreSQL and hands it back to manager REST (`cr_namespace` and `cr_name` cleared). See
   [Delete](#delete).
-- **Finalizer.** `maas.netcracker.com/instance` after successful Register. Without it, `kubectl delete` drops the CR
-  before ownership is cleared, and REST stays locked on that row. See [Delete](#delete).
+- **Finalizer.** Add `maas.netcracker.com/instance` before Register or Update can write ownership. Without it,
+  `kubectl delete` can drop the CR before ownership is cleared, and REST stays locked on that row. See [Delete](#delete).
 - **Create vs update.** Register vs Update from the unique URL / host set, not from Watch ADDED vs MODIFIED. How a CR
   maps to a PG row: [Name and id in the database](#name-and-id-in-the-database).
 - **Status.** `Ready`, `Stalled`, and `Default`. `phase` is for `kubectl`. Automate on conditions.
@@ -861,8 +862,8 @@ last update failed. ProcessCR sets it after Register/Update and on resync ([Defa
 
 No `Default` condition before the first successful Register (no PG row yet).
 
-Finalizer `maas.netcracker.com/instance` after Register. `deletionTimestamp` set means Terminating. A Secret rotation
-or the refresh annotation does not bump `generation`.
+Finalizer `maas.netcracker.com/instance` before Register or Update. `deletionTimestamp` set means Terminating.
+A Secret rotation or the refresh annotation does not bump `generation`.
 
 ---
 
@@ -888,7 +889,8 @@ status-only.
 | `DuplicateNamespace` | Warning | Another CR of this kind already owns this namespace. |
 
 ClusterRole (not the namespaced Secret Role) grants `events` `create` / `patch` in the core and `events.k8s.io` groups
-(controller-runtime's recorder writes `events.k8s.io/v1`) so Events can land in the broker namespace. `kubectl describe kafkainstance … -n kafka-infra` shows them.
+(controller-runtime's recorder writes `events.k8s.io/v1`) so Events can land in the broker namespace.
+`kubectl describe kafkainstance … -n kafka-infra` shows them.
 
 ---
 
@@ -1060,8 +1062,8 @@ How replicas campaign, callbacks, followers, DR, two MaaS, RBAC:
   true**. Inject the already-constructed `kafkaInstanceService` / `rabbitInstanceService` (same objects as the REST
   controllers).
 - Size informer cache modestly (two CRDs filtered on `spec.operatorNamespace`; Secrets are read with Get, not cached:
-  the manager client has `DisableFor: Secret`, so no cluster-wide Secret list/watch is needed). Do not raise HTTP CPU targets just
-  for the operator.
+  the manager client has `DisableFor: Secret`, so no cluster-wide Secret list/watch is needed). Do not raise HTTP CPU
+  targets just for the operator.
 - Keep Register/Update/Unregister idempotent (in-process Unregister of missing id = success).
 
 Several replicas watching the same CRs is a bug (two writers on one PG registry). Cases: [Why several MaaS replicas
@@ -1111,9 +1113,9 @@ separately:
    the named CR (may switch the ForcedDefault winner).
 6. Clearing a param later does **not** unset the PG default. Do not send Update `default: false` on the current default
    (DAO 400).
-7. **Manager REST SetDefault.** While `OPERATOR_ENABLED` is true and the param for that kind is set, REST SetDefault
-   returns 409 naming the param: the operator would move the default back on the next reconcile. With the param empty,
-   REST SetDefault works, for CR-managed rows too.
+7. **Manager REST default changes.** While `OPERATOR_ENABLED` is true and the param for that kind is set, REST
+   SetDefault and Register/Update with `default: true` return 409 naming the param. With the param empty, REST
+   SetDefault works for CR-managed rows too; the ownership lock still applies to Update.
 
 The `Default` condition is observed PG state, not a request. PATCH it on the CR this reconcile touches. After a
 `SetDefault` switch, the previous default CR keeps its old `Default` condition until that CR is reconciled again (10m
@@ -1341,9 +1343,9 @@ sequenceDiagram
   Pod->>CR: Get CR
   Pod->>Sec: Get SecretRefs
   Pod->>Svc: URL set miss
+  Pod->>CR: add finalizer
   Pod->>Svc: Register
   Svc->>DB: insert
-  Pod->>CR: add finalizer
   Pod->>CR: PATCH status Registered
 
   Note over Pod,DB: time 2 Secret rotation row already exists
@@ -1391,12 +1393,12 @@ must not Register/Update/Unregister.
 the apiserver: when the user later runs `kubectl delete`, **do not remove the object from etcd** until this controller
 PATCHes that string **off** the list.
 
-We add it **after a successful Register** (not in the delete handler):
+We add it **before Register or Update can write ownership** (not in the delete handler):
 
 - If we added it only when `deletionTimestamp` is set, current apiservers **reject adding** a finalizer during deletion.
   The CR would vanish and the MaaS row could stay.
-- After Register we must survive crash/restart: the CR still exists, the finalizer is already there, delete will wait
-  for ownership to be cleared.
+- If adding the finalizer fails, no broker row is written. If the broker write fails, delete can still remove the
+  finalizer once it confirms that there is no owned row to release.
 
 On delete: see `deletionTimestamp` → clear `cr_namespace` / `cr_name` → **remove** the
 finalizer. That is the only moment the finalizer “does work”. `PATCH status Registered` is a separate write to

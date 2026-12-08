@@ -85,6 +85,7 @@ func TestRabbitSkippedApplyStillAppliesNewDefaultParam(t *testing.T) {
 	svc.EXPECT().GetRabbitInstances(gomock.Any()).Return(&rows, nil).Times(2)
 	svc.EXPECT().Update(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, inst *model.RabbitInstance) (*model.RabbitInstance, error) {
 		assert.True(t, inst.Default, "update keeps the stored default flag")
+		inst.FillDefaults()
 		rows = []model.RabbitInstance{*inst}
 		return inst, nil
 	})

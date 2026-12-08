@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"os"
-	"sync/atomic"
 	"time"
 
 	"path/filepath"
@@ -57,7 +56,6 @@ var (
 	log               logging.Logger
 	requestIDKey      = struct{ name string }{name: "requestId"}
 	ctx, globalCancel = context.WithCancel(context.WithValue(context.Background(), requestIDKey, ""))
-	exitCode          = atomic.Int32{}
 )
 
 const operatorStopTimeout = 10 * time.Second
@@ -196,10 +194,8 @@ func main() {
 	app := router.CreateApi(ctx, controllers, healthAggregator, authService, m2mAuthMode)
 
 	operatorStopped := make(chan struct{})
+	shutdownDone := make(chan int, 1)
 	utils.RegisterShutdownHook(func(code int) {
-		// save exit code to be used in Exit() call
-		exitCode.Store(int32(code))
-
 		// start shutdown
 		if err := app.Shutdown(); err != nil {
 			log.ErrorC(ctx, "MaaS error during server shutdown: %v", err)
@@ -212,6 +208,7 @@ func main() {
 			log.WarnC(ctx, "MaaS operator did not stop within %s, closing the database anyway", operatorStopTimeout)
 		}
 		pg.Close()
+		shutdownDone <- code
 	})
 
 	if drMode.IsActive() {
@@ -251,8 +248,10 @@ func main() {
 		log.PanicC(ctx, "%s", err.Error())
 	}
 
-	log.InfoC(ctx, "Server gracefully finished with exit code: %d", exitCode.Load())
-	os.Exit(int(exitCode.Load()))
+	// Closing the listener unblocks Listen before the shutdown hook finishes.
+	exitCode := <-shutdownDone
+	log.InfoC(ctx, "Server gracefully finished with exit code: %d", exitCode)
+	os.Exit(exitCode)
 }
 
 func startPProf() {

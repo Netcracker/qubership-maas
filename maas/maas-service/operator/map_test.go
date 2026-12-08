@@ -118,8 +118,11 @@ func TestResolveKafkaNameAndURL(t *testing.T) {
 	assert.Contains(t, otherName.failure.message, "main")
 
 	unmanaged := []model.KafkaInstance{{
-		Id:        "customer-external-kafka",
-		Addresses: map[model.KafkaProtocol][]string{model.SaslSsl: {"kafka.kafka-infra:9093"}},
+		Id: "customer-external-kafka",
+		Addresses: map[model.KafkaProtocol][]string{
+			model.SaslSsl:   {"kafka.kafka-infra:9093"},
+			model.Plaintext: {"kafka.kafka-infra:9092"},
+		},
 	}}
 	adopt := resolveKafkaInstance(unmanaged, "team-foo", "team-foo", kafkaHostKey([]string{"kafka.kafka-infra:9093"}))
 	assert.Equal(t, updateInstance, adopt.action)

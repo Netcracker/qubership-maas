@@ -7,8 +7,10 @@ import (
 	"time"
 
 	"github.com/golang/mock/gomock"
+	"github.com/netcracker/qubership-maas/dao"
 	"github.com/netcracker/qubership-maas/model"
 	maasv1 "github.com/netcracker/qubership-maas/operator/api/v1"
+	"github.com/netcracker/qubership-maas/service/instance"
 	mock_instance "github.com/netcracker/qubership-maas/service/instance/mock"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -95,6 +97,7 @@ func TestRabbitRowDrift(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			row := *mapped
 			row.Id = "rabbit-infra"
+			row.FillDefaults()
 			if tt.change != nil {
 				tt.change(&row)
 			}
@@ -150,34 +153,37 @@ func TestResyncRepairsKafkaRowChangedOutsideOperator(t *testing.T) {
 
 func TestResyncRepairsRabbitRowChangedOutsideOperator(t *testing.T) {
 	ctx := context.Background()
-	cl := instanceClient(rabbitCR(), rabbitSecret())
-	svc := mock_instance.NewMockRabbitInstanceService(gomock.NewController(t))
-	rows := []model.RabbitInstance{}
-	svc.EXPECT().GetRabbitInstances(gomock.Any()).Return(&rows, nil).AnyTimes()
-	svc.EXPECT().Register(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, inst *model.RabbitInstance) (*model.RabbitInstance, error) {
-		rows = []model.RabbitInstance{*inst}
-		return inst, nil
-	})
-	updated := 0
-	svc.EXPECT().Update(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, inst *model.RabbitInstance) (*model.RabbitInstance, error) {
-		updated++
-		rows = []model.RabbitInstance{*inst}
-		return inst, nil
-	}).Times(1)
-	svc.EXPECT().GetDefault(gomock.Any()).Return(&model.RabbitInstance{Id: "rabbit-infra", Default: true}, nil).AnyTimes()
-	reconciler := &RabbitReconciler{Client: cl, CloudNamespace: "maas", Rabbit: svc, ResyncInterval: time.Minute}
+	dao.WithSharedDao(t, func(db *dao.BaseDaoImpl) {
+		cl := instanceClient(rabbitCR(), rabbitSecret())
+		rabbitDAO := instance.NewRabbitInstancesDao(db)
+		healthChecks := 0
+		svc := instance.NewRabbitInstanceServiceWithHealthChecker(rabbitDAO, func(*model.RabbitInstance) error {
+			healthChecks++
+			return nil
+		})
+		reconciler := &RabbitReconciler{Client: cl, CloudNamespace: "maas", Rabbit: svc, ResyncInterval: time.Minute}
 
-	for range 2 {
-		_, err := reconciler.Reconcile(ctx, request("rabbit-infra", "main"))
+		for range 2 {
+			_, err := reconciler.Reconcile(ctx, request("rabbit-infra", "main"))
+			require.NoError(t, err)
+		}
+		assert.Equal(t, 1, healthChecks, "the persisted /api suffix does not cause a second write")
+		row, err := rabbitDAO.GetInstanceById(ctx, "rabbit-infra")
 		require.NoError(t, err)
-	}
-	assert.Zero(t, updated, "a matching row is skipped")
+		require.NotNil(t, row)
+		assert.Equal(t, "http://rabbit:15672/api", row.ApiUrl)
 
-	rows[0].Password = "plain:tampered"
-	_, err := reconciler.Reconcile(ctx, request("rabbit-infra", "main"))
-	require.NoError(t, err)
-	assert.Equal(t, 1, updated)
-	assert.Equal(t, "plain:guest-secret", rows[0].Password)
+		row.Password = "plain:tampered"
+		_, err = rabbitDAO.UpdateInstanceRegistration(ctx, row)
+		require.NoError(t, err)
+		_, err = reconciler.Reconcile(ctx, request("rabbit-infra", "main"))
+		require.NoError(t, err)
+		assert.Equal(t, 2, healthChecks)
+		row, err = rabbitDAO.GetInstanceById(ctx, "rabbit-infra")
+		require.NoError(t, err)
+		require.NotNil(t, row)
+		assert.Equal(t, "plain:guest-secret", row.Password)
+	})
 }
 
 func TestResyncListErrorKeepsAppliedStatus(t *testing.T) {

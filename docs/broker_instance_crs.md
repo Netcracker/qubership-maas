@@ -182,8 +182,8 @@ completes without a manual step.
 
 `InvalidConfiguration` is used when the namespace id is already registered (`DuplicateInstanceName`) or when these
 bootstrap hosts or this AMQP URL already belong to another custom resource (`InvalidSpec`). Kafka matches the whole
-bootstrap host list, ignoring port and order. Rabbit matches `spec.amqpURL`, ignoring a trailing slash. Nothing is
-retried until the spec or the [refresh annotation](#apply-immediately) changes.
+bootstrap host set, ignoring ports, order, and duplicates. Rabbit matches `spec.amqpURL`, ignoring a trailing slash.
+Nothing is retried until the spec or the [refresh annotation](#apply-immediately) changes.
 
 ## Existing registration
 
@@ -194,7 +194,8 @@ first; the custom resource then adopts that row by URL.
 
 Delete removes the finalizer and clears `cr_namespace` and `cr_name` only. The registration, topics, and vhosts stay.
 REST can change that id again. While the operator is enabled, REST Update and Unregister of an owned row return
-`409`. SetDefault returns `409` while `DEFAULT_*_INSTANCE` is set for that kind.
+`409`. While the operator is enabled and `DEFAULT_*_INSTANCE` is set for that kind, SetDefault and Register/Update
+with `default: true` also return `409`.
 
 ## Default
 
@@ -236,7 +237,7 @@ custom resource again. Use the annotation to repair it without waiting.
 - `kubectl describe` shows Events in the custom resource namespace. `InstanceRegistered` is Normal. `SecretError`,
   `HealthCheckFailed`, `DuplicateNamespace`, `DuplicateInstanceName`, and `InvalidSpec` are Warning. The `Default`
   condition does not emit an Event. `K8S_EVENTS_ENABLED: false` records nothing.
-- A successful register adds finalizer `maas.netcracker.com/instance`.
+- The operator adds finalizer `maas.netcracker.com/instance` before the first registration or adoption write.
 - Operator log lines show `class=operator` and `request_id=operator-<uuid>`. Each apply gets a new id and writes it to
   `status.lastRequestId`. To find the apply that last wrote status, grep the MaaS log for that value. A skipped resync
   writes no status and logs nothing. A resync that finds the row changed logs

@@ -10,7 +10,7 @@ Operator runtime: Lease, Watch, claim, reconcile, Events, and Helm enablement. C
 
 The system SHALL run Watch and ProcessCR only when `OPERATOR_ENABLED` is true, the MaaS DR mode is active, and this
 replica holds Lease `maas-operator-leader` in `CLOUD_NAMESPACE`. On shutdown the database SHALL be closed only after
-the manager stops, or after a bounded wait.
+the manager stops, or after a bounded wait. The process SHALL wait for shutdown to finish before exiting.
 
 #### Scenario: Operator disabled
 
@@ -77,6 +77,12 @@ It SHALL apply again only when that row is missing, has a different id, or diffe
 - GIVEN spec, Secret `resourceVersion`s and the refresh annotation unchanged, `Ready=True`, and the owned row matches
 - WHEN a CR Watch event fires or the resync runs
 - THEN ProcessCR SHALL skip apply, keep status, and refresh only the `Default` condition
+
+#### Scenario: Rabbit API URL normalized at registration
+
+- GIVEN a Ready Rabbit CR omits `/api` from `spec.apiURL` and its otherwise identical PostgreSQL row includes the suffix
+- WHEN the resync runs
+- THEN ProcessCR SHALL treat the API URLs as matching and skip apply
 
 #### Scenario: Row changed outside the operator
 

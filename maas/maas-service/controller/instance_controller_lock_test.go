@@ -126,25 +126,51 @@ func TestInstanceController_SetDefaultLock(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Run("rabbit", func(t *testing.T) {
 				rabbit := mock_instance.NewMockRabbitInstanceService(gomock.NewController(t))
+				if tt.operator.Enabled {
+					rabbit.EXPECT().GetById(gomock.Any(), "rabbit-main").Return(&model.RabbitInstance{}, nil).Times(2)
+				}
+				rabbit.EXPECT().Register(gomock.Any(), gomock.Any()).Return(&model.RabbitInstance{}, nil)
+				rabbit.EXPECT().Update(gomock.Any(), gomock.Any()).Return(&model.RabbitInstance{}, nil)
 				if tt.wantStatus == http.StatusOK {
 					rabbit.EXPECT().SetDefault(gomock.Any(), gomock.Any()).Return(&model.RabbitInstance{}, nil)
+					rabbit.EXPECT().Register(gomock.Any(), gomock.Any()).Return(&model.RabbitInstance{}, nil)
+					rabbit.EXPECT().Update(gomock.Any(), gomock.Any()).Return(&model.RabbitInstance{}, nil)
 				}
 				c := NewInstanceController(nil, rabbit, nil, tt.operator)
-				assertSetDefaultResponse(t, c.SetDefaultRabbitInstance, lockTestRabbitBody, tt.wantStatus,
-					"default rabbit instance is selected by the DEFAULT_RABBIT_INSTANCE parameter (`rabbit-infra')")
+				message := "default rabbit instance is selected by the DEFAULT_RABBIT_INSTANCE parameter (`rabbit-infra')"
+				assertSetDefaultResponse(t, c.SetDefaultRabbitInstance, lockTestRabbitBody, tt.wantStatus, message)
+				assertSetDefaultResponse(t, c.RegisterNewRabbitInstance, withExplicitDefault(lockTestRabbitBody), tt.wantStatus, message)
+				assertSetDefaultResponse(t, c.UpdateRabbitInstance, withExplicitDefault(lockTestRabbitBody), tt.wantStatus, message)
+				assertSetDefaultResponse(t, c.RegisterNewRabbitInstance, lockTestRabbitBody, http.StatusOK, "")
+				assertSetDefaultResponse(t, c.UpdateRabbitInstance, lockTestRabbitBody, http.StatusOK, "")
 			})
 
 			t.Run("kafka", func(t *testing.T) {
 				kafka := mock_instance.NewMockKafkaInstanceService(gomock.NewController(t))
+				if tt.operator.Enabled {
+					kafka.EXPECT().GetById(gomock.Any(), "kafka-main").Return(&model.KafkaInstance{}, nil).Times(2)
+				}
+				kafka.EXPECT().Register(gomock.Any(), gomock.Any()).Return(&model.KafkaInstance{}, nil)
+				kafka.EXPECT().Update(gomock.Any(), gomock.Any()).Return(&model.KafkaInstance{}, nil)
 				if tt.wantStatus == http.StatusOK {
 					kafka.EXPECT().SetDefault(gomock.Any(), gomock.Any()).Return(&model.KafkaInstance{}, nil)
+					kafka.EXPECT().Register(gomock.Any(), gomock.Any()).Return(&model.KafkaInstance{}, nil)
+					kafka.EXPECT().Update(gomock.Any(), gomock.Any()).Return(&model.KafkaInstance{}, nil)
 				}
 				c := NewInstanceController(kafka, nil, nil, tt.operator)
-				assertSetDefaultResponse(t, c.SetDefaultKafkaInstance, lockTestKafkaBody, tt.wantStatus,
-					"default kafka instance is selected by the DEFAULT_KAFKA_INSTANCE parameter (`kafka-infra')")
+				message := "default kafka instance is selected by the DEFAULT_KAFKA_INSTANCE parameter (`kafka-infra')"
+				assertSetDefaultResponse(t, c.SetDefaultKafkaInstance, lockTestKafkaBody, tt.wantStatus, message)
+				assertSetDefaultResponse(t, c.RegisterNewKafkaInstance, withExplicitDefault(lockTestKafkaBody), tt.wantStatus, message)
+				assertSetDefaultResponse(t, c.UpdateKafkaInstance, withExplicitDefault(lockTestKafkaBody), tt.wantStatus, message)
+				assertSetDefaultResponse(t, c.RegisterNewKafkaInstance, lockTestKafkaBody, http.StatusOK, "")
+				assertSetDefaultResponse(t, c.UpdateKafkaInstance, lockTestKafkaBody, http.StatusOK, "")
 			})
 		})
 	}
+}
+
+func withExplicitDefault(body string) string {
+	return strings.TrimSuffix(body, "}") + `,"default":true}`
 }
 
 func assertSetDefaultResponse(t *testing.T, handler fiber.Handler, body string, wantStatus int, wantMessage string) {

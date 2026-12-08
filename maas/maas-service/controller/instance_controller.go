@@ -63,9 +63,9 @@ func rejectIfOperatorManaged(ctx context.Context, brokerType, id string, ownersh
 		brokerType, id, ownership.CRName, ownership.CRNamespace, msg.Conflict)
 }
 
-// The operator moves the default back to the param's instance on every reconcile, so a REST switch would be undone.
-func (c *InstanceController) checkSetDefaultAllowed(ctx context.Context, brokerType, param, paramValue string) error {
-	if !c.operator.Enabled || paramValue == "" {
+// A configured default is selected by the operator, including when a REST body asks to set it.
+func (c *InstanceController) checkSetDefaultAllowed(ctx context.Context, brokerType, param, paramValue string, setDefault bool) error {
+	if !setDefault || !c.operator.Enabled || paramValue == "" {
 		return nil
 	}
 	return utils.LogError(log, ctx, "default %s instance is selected by the %s parameter (`%s') while the MaaS operator is enabled. "+
@@ -87,7 +87,12 @@ func (c *InstanceController) checkSetDefaultAllowed(ctx context.Context, brokerT
 // @Router /api/v1/rabbit/instance [post]
 func (c *InstanceController) RegisterNewRabbitInstance(fiberCtx fiber.Ctx) error {
 	var input model.RabbitInstance
-	return c.executeOperation(fiberCtx, &input, func(ctx context.Context) (any, error) { return c.rabbit.Register(ctx, &input) })
+	return c.executeOperation(fiberCtx, &input, func(ctx context.Context) (any, error) {
+		if err := c.checkSetDefaultAllowed(ctx, "rabbit", "DEFAULT_RABBIT_INSTANCE", c.operator.DefaultRabbitInstance, input.Default); err != nil {
+			return nil, err
+		}
+		return c.rabbit.Register(ctx, &input)
+	})
 }
 
 // @Summary Register New Kafka Instance using Manager Role
@@ -105,7 +110,12 @@ func (c *InstanceController) RegisterNewRabbitInstance(fiberCtx fiber.Ctx) error
 // @Router /api/v1/kafka/instance [post]
 func (c *InstanceController) RegisterNewKafkaInstance(fiberCtx fiber.Ctx) error {
 	var input model.KafkaInstance
-	return c.executeOperation(fiberCtx, &input, func(ctx context.Context) (any, error) { return c.kafka.Register(ctx, &input) })
+	return c.executeOperation(fiberCtx, &input, func(ctx context.Context) (any, error) {
+		if err := c.checkSetDefaultAllowed(ctx, "kafka", "DEFAULT_KAFKA_INSTANCE", c.operator.DefaultKafkaInstance, input.Default); err != nil {
+			return nil, err
+		}
+		return c.kafka.Register(ctx, &input)
+	})
 }
 
 // @Summary Get All Rabbit Instances using Manager Role
@@ -161,6 +171,9 @@ func (c *InstanceController) UpdateRabbitInstance(fiberCtx fiber.Ctx) error {
 		if err := c.checkRabbitRestWritable(ctx, input.GetId()); err != nil {
 			return nil, err
 		}
+		if err := c.checkSetDefaultAllowed(ctx, "rabbit", "DEFAULT_RABBIT_INSTANCE", c.operator.DefaultRabbitInstance, input.Default); err != nil {
+			return nil, err
+		}
 		return c.rabbit.Update(ctx, &input)
 	})
 }
@@ -184,6 +197,9 @@ func (c *InstanceController) UpdateKafkaInstance(fiberCtx fiber.Ctx) error {
 		if err := c.checkKafkaRestWritable(ctx, input.GetId()); err != nil {
 			return nil, err
 		}
+		if err := c.checkSetDefaultAllowed(ctx, "kafka", "DEFAULT_KAFKA_INSTANCE", c.operator.DefaultKafkaInstance, input.Default); err != nil {
+			return nil, err
+		}
 		return c.kafka.Update(ctx, &input)
 	})
 }
@@ -204,7 +220,7 @@ func (c *InstanceController) UpdateKafkaInstance(fiberCtx fiber.Ctx) error {
 func (c *InstanceController) SetDefaultRabbitInstance(fiberCtx fiber.Ctx) error {
 	var input model.RabbitInstance
 	return c.executeOperation(fiberCtx, &input, func(ctx context.Context) (any, error) {
-		if err := c.checkSetDefaultAllowed(ctx, "rabbit", "DEFAULT_RABBIT_INSTANCE", c.operator.DefaultRabbitInstance); err != nil {
+		if err := c.checkSetDefaultAllowed(ctx, "rabbit", "DEFAULT_RABBIT_INSTANCE", c.operator.DefaultRabbitInstance, true); err != nil {
 			return nil, err
 		}
 		return c.rabbit.SetDefault(ctx, &input)
@@ -227,7 +243,7 @@ func (c *InstanceController) SetDefaultRabbitInstance(fiberCtx fiber.Ctx) error 
 func (c *InstanceController) SetDefaultKafkaInstance(fiberCtx fiber.Ctx) error {
 	var input model.KafkaInstance
 	return c.executeOperation(fiberCtx, &input, func(ctx context.Context) (any, error) {
-		if err := c.checkSetDefaultAllowed(ctx, "kafka", "DEFAULT_KAFKA_INSTANCE", c.operator.DefaultKafkaInstance); err != nil {
+		if err := c.checkSetDefaultAllowed(ctx, "kafka", "DEFAULT_KAFKA_INSTANCE", c.operator.DefaultKafkaInstance, true); err != nil {
 			return nil, err
 		}
 		return c.kafka.SetDefault(ctx, &input)

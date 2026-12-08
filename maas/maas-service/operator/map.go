@@ -3,7 +3,7 @@ package operator
 import (
 	"net"
 	"reflect"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/netcracker/qubership-maas/model"
@@ -168,8 +168,8 @@ func kafkaHostKey(servers []string) string {
 		}
 		hosts = append(hosts, host)
 	}
-	sort.Strings(hosts)
-	return strings.Join(hosts, "\n")
+	slices.Sort(hosts)
+	return strings.Join(slices.Compact(hosts), "\n")
 }
 
 func kafkaInstanceHostKey(addresses map[model.KafkaProtocol][]string) string {
@@ -220,9 +220,11 @@ func kafkaRowDrift(rows []model.KafkaInstance, cr *maasv1.KafkaInstance, mapped 
 	return []string{"row"}
 }
 
-// rabbitRowDrift is kafkaRowDrift for RabbitInstance. URLs are compared without trailing slashes,
-// as the registration validator strips them.
+// rabbitRowDrift is kafkaRowDrift for RabbitInstance. The desired API URL is normalized
+// as it would be by the instance service before persistence.
 func rabbitRowDrift(rows []model.RabbitInstance, cr *maasv1.RabbitInstance, mapped *model.RabbitInstance) []string {
+	desired := *mapped
+	desired.FillDefaults()
 	for _, row := range rows {
 		if row.CRNamespace != cr.Namespace || row.CRName != cr.Name {
 			continue
@@ -231,7 +233,7 @@ func rabbitRowDrift(rows []model.RabbitInstance, cr *maasv1.RabbitInstance, mapp
 			return []string{"id"}
 		}
 		var fields []string
-		if rabbitURLKey(row.ApiUrl) != rabbitURLKey(mapped.ApiUrl) {
+		if rabbitURLKey(row.ApiUrl) != rabbitURLKey(desired.ApiUrl) {
 			fields = append(fields, "apiUrl")
 		}
 		if rabbitURLKey(row.AmqpUrl) != rabbitURLKey(mapped.AmqpUrl) {

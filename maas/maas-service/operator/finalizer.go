@@ -24,7 +24,7 @@ func ensureFinalizer(ctx context.Context, writer client.Client, obj client.Objec
 	}
 	base := obj.DeepCopyObject().(client.Object)
 	controllerutil.AddFinalizer(obj, instanceFinalizer)
-	return writer.Patch(ctx, obj, client.MergeFrom(base))
+	return writer.Patch(ctx, obj, client.MergeFromWithOptions(base, client.MergeFromWithOptimisticLock{}))
 }
 
 func removeFinalizer(ctx context.Context, writer client.Client, obj client.Object) error {
@@ -33,7 +33,7 @@ func removeFinalizer(ctx context.Context, writer client.Client, obj client.Objec
 	}
 	base := obj.DeepCopyObject().(client.Object)
 	controllerutil.RemoveFinalizer(obj, instanceFinalizer)
-	return writer.Patch(ctx, obj, client.MergeFrom(base))
+	return writer.Patch(ctx, obj, client.MergeFromWithOptions(base, client.MergeFromWithOptimisticLock{}))
 }
 
 func (r *KafkaReconciler) releaseKafka(ctx context.Context, cr *maasv1.KafkaInstance) error {

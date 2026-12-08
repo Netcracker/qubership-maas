@@ -82,6 +82,9 @@ func (r *KafkaReconciler) apply(ctx context.Context, cr *maasv1.KafkaInstance) (
 	if instanceBinding.currentDefault {
 		mappedInstanceRegistration.Default = true
 	}
+	if err := ensureFinalizer(ctx, r.Client, cr); err != nil {
+		return ctrl.Result{}, err
+	}
 	var writeErr error
 	switch instanceBinding.action {
 	case registerInstance:
@@ -97,9 +100,6 @@ func (r *KafkaReconciler) apply(ctx context.Context, cr *maasv1.KafkaInstance) (
 			decision.secretResourceVersions = secretResourceVersions
 		}
 		return r.finishKafka(ctx, cr, decision)
-	}
-	if err := ensureFinalizer(ctx, r.Client, cr); err != nil {
-		return ctrl.Result{}, err
 	}
 	defaultCondition, err := r.reconcileKafkaDefaultCondition(ctx, cr.Namespace, instanceBinding.instanceID)
 	if err != nil {
@@ -161,6 +161,9 @@ func (r *RabbitReconciler) apply(ctx context.Context, cr *maasv1.RabbitInstance)
 	if instanceBinding.currentDefault {
 		mappedInstanceRegistration.Default = true
 	}
+	if err := ensureFinalizer(ctx, r.Client, cr); err != nil {
+		return ctrl.Result{}, err
+	}
 	var writeErr error
 	switch instanceBinding.action {
 	case registerInstance:
@@ -176,9 +179,6 @@ func (r *RabbitReconciler) apply(ctx context.Context, cr *maasv1.RabbitInstance)
 			decision.secretResourceVersions = secretResourceVersions
 		}
 		return r.finishRabbit(ctx, cr, decision)
-	}
-	if err := ensureFinalizer(ctx, r.Client, cr); err != nil {
-		return ctrl.Result{}, err
 	}
 	defaultCondition, err := r.reconcileRabbitDefaultCondition(ctx, cr.Namespace, instanceBinding.instanceID)
 	if err != nil {

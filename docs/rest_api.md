@@ -6,7 +6,8 @@
 
 First instance registered in MaaS becomes `default`. This instance will be used as `default` for all items with empty
 instance field. Only one instance can be marked as `default` at particular moment of time. To switch `default` to other
-instance, just update its declaration with `default` field set to true.
+instance, update its registration with `default: true`. When `OPERATOR_ENABLED` is true and
+`DEFAULT_RABBIT_INSTANCE` is set, both Register and Update reject `default: true` with HTTP 409.
 Instance field and its value can be explicitly specified in item declaration. But, explicit declaration of instance id
 in item configuration is discouraged due to insufficient portability. It's better to move 'item-to-instance'
 distribution rules to instance-designators configuration. [Instance designators API](#instance-designators-api)
@@ -959,7 +960,8 @@ can get via GET vhost operation.
 
 ### Register Kafka instance
 
-This API allows to register Kafka instance in Maas.
+This API registers a Kafka instance in MaaS. When `OPERATOR_ENABLED` is true and `DEFAULT_KAFKA_INSTANCE` is set,
+both Register and Update reject `default: true` with HTTP 409.
 
 * **URI:**  `{maas_host}/api/v2/kafka/instance`
 * **Method:** `POST`

@@ -67,6 +67,32 @@ func TestDeleteHandsRabbitRowBackWithoutUnregister(t *testing.T) {
 	require.True(t, apierrors.IsNotFound(err))
 }
 
+func TestDeleteBeforeFinalizerPreventsOwnershipWrite(t *testing.T) {
+	ctx := context.Background()
+	t.Run("Kafka", func(t *testing.T) {
+		cr := plaintextKafka("kafka-main", "kafka-infra")
+		cl := instanceClient(cr)
+		svc := mock_instance.NewMockKafkaInstanceService(gomock.NewController(t))
+		svc.EXPECT().GetKafkaInstances(gomock.Any()).DoAndReturn(func(context.Context) (*[]model.KafkaInstance, error) {
+			require.NoError(t, cl.Delete(ctx, cr))
+			return nil, nil
+		})
+		_, err := (&KafkaReconciler{Client: cl, CloudNamespace: "maas", Kafka: svc}).Reconcile(ctx, request(cr.Namespace, cr.Name))
+		require.True(t, apierrors.IsNotFound(err), "finalizer must fail before Register: %v", err)
+	})
+	t.Run("Rabbit", func(t *testing.T) {
+		cr := rabbitCR()
+		cl := instanceClient(cr, rabbitSecret())
+		svc := mock_instance.NewMockRabbitInstanceService(gomock.NewController(t))
+		svc.EXPECT().GetRabbitInstances(gomock.Any()).DoAndReturn(func(context.Context) (*[]model.RabbitInstance, error) {
+			require.NoError(t, cl.Delete(ctx, cr))
+			return nil, nil
+		})
+		_, err := (&RabbitReconciler{Client: cl, CloudNamespace: "maas", Rabbit: svc}).Reconcile(ctx, request(cr.Namespace, cr.Name))
+		require.True(t, apierrors.IsNotFound(err), "finalizer must fail before Register: %v", err)
+	})
+}
+
 func TestDefaultParamDoesNotFlipTheOtherNamespace(t *testing.T) {
 	ctx := context.Background()
 	cl := instanceClient(plaintextKafka("ns-a", "ns-a"), plaintextKafka("ns-b", "ns-b"))

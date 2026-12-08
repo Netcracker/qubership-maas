@@ -195,6 +195,12 @@ While Terminating, ProcessCR SHALL keep the PG row, clear `cr_namespace` and
 `cr_name`, then remove the finalizer. There SHALL be no `deletionPolicy`. Topics and vhosts SHALL NOT block CR delete.
 Manager REST Unregister SHALL still return 400 when dependents remain.
 
+#### Scenario: Delete before the first ownership write
+
+- GIVEN a claimed CR about to register or adopt a row
+- WHEN ProcessCR cannot add the finalizer because the CR was deleted
+- THEN ProcessCR SHALL NOT write ownership to the row
+
 #### Scenario: Delete hands the row back to REST
 
 - GIVEN a claimed CR whose PG row exists, with or without topics or vhosts
@@ -279,14 +285,21 @@ Kafka `addresses` are unique. This SHALL apply to manager REST and to CRs.
 ### Requirement: REST SetDefault while a default param is set
 
 While `OPERATOR_ENABLED` is true and the `DEFAULT_*_INSTANCE` param for a kind is set, manager REST SetDefault for that
-kind SHALL be rejected, because the param owns the default. While the param is empty or the operator is disabled, REST
-SetDefault SHALL work.
+kind SHALL be rejected, because the param owns the default. The same restriction SHALL apply to REST Register and
+Update with `default: true`. While the param is empty or the operator is disabled, REST SetDefault SHALL work.
 
 #### Scenario: REST SetDefault while the param is set
 
 - GIVEN `OPERATOR_ENABLED` is true and `DEFAULT_KAFKA_INSTANCE` is set
 - WHEN manager REST sets a Kafka default instance
 - THEN the request SHALL be rejected with a message naming the param
+- AND the PG default SHALL NOT change
+
+#### Scenario: Register or Update asks to set the default
+
+- GIVEN `OPERATOR_ENABLED` is true and the default param for that kind is set
+- WHEN manager REST Registers or Updates an instance of that kind with `default: true`
+- THEN the request SHALL be rejected with HTTP 409
 - AND the PG default SHALL NOT change
 
 #### Scenario: REST SetDefault while the param is empty
@@ -369,8 +382,8 @@ rename an existing PG `id`.
 ### Requirement: Join by URL
 
 ProcessCR SHALL find a PG row by equal Kafka host set or Rabbit AMQP URL, not by `GetById` of the CR name.
-Kafka bootstrap hosts SHALL be compared as a set (port stripped, order ignored). Empty `cr_namespace` SHALL NOT count
-as a match. ProcessCR SHALL NOT compare a host DNS label to the CR namespace.
+Kafka bootstrap hosts SHALL be compared as a set (ports stripped, order and duplicates ignored). Empty `cr_namespace`
+SHALL NOT count as a match. ProcessCR SHALL NOT compare a host DNS label to the CR namespace.
 
 #### Scenario: Adopt unmanaged in-cluster URL from another namespace
 
