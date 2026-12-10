@@ -292,7 +292,7 @@ A Lease keeps one ProcessCR at a time. Without that, these cases happen.
 1. Pod B Gets the CR (create, it exists). GetById is empty → Register. Health-check starts (can take seconds). Spec
    stays in memory for that call.
 2. User runs `kubectl delete`.
-3. Pod A Gets NotFound (or `deletionTimestamp`), clears `cr_namespace` / `cr_name`, removes the finalizer. CR gone. The
+3. Pod A Gets NotFound (or `deletionTimestamp`), clears `cr_namespace`, removes the finalizer. CR gone. The
    PG row stays.
 4. Pod B’s health-check returns OK. It Registers from step 1 **without Get’ing again**. It sets `cr_namespace` again.
    Status PATCH is NotFound (CR already gone). **REST stays locked on a row with no CR.**

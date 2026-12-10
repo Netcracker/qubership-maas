@@ -153,7 +153,6 @@ func (k RabbitInstancesDaoImpl) ClearOperatorOwnership(ctx context.Context, inst
 	return k.base.UsingDb(ctx, func(cnn *gorm.DB) error {
 		return cnn.Model(&model.RabbitInstance{}).Where("id = ?", instanceId).Updates(map[string]any{
 			"cr_namespace": "",
-			"cr_name":      "",
 		}).Error
 	})
 }

@@ -175,7 +175,7 @@ This API allows to update connection properties for RabbitMQ instance in Maas.
 
     ```json
     {
-      "error": "rabbit instance `rabbit-main' has cr_namespace `infra' (CR `rabbit-main'). Change the CR, or delete the CR to clear cr_namespace. The registration stays"
+      "error": "rabbit instance `rabbit-main' is managed by the MaaS operator in namespace `infra'. Change the CR instead, or delete the CR to hand the instance back to the manager REST API"
     }
     ```
 
@@ -275,7 +275,7 @@ This API allows to remove RabbitMQ instance registration from Maas.
 
     ```json
     {
-      "error": "rabbit instance `rabbit-main' has cr_namespace `infra' (CR `rabbit-main'). Delete the CR to clear cr_namespace. The registration stays"
+      "error": "rabbit instance `rabbit-main' is managed by the MaaS operator in namespace `infra'. Change the CR instead, or delete the CR to hand the instance back to the manager REST API"
     }
     ```
 
@@ -1198,7 +1198,7 @@ This API allows to update connection properties for Kafka instance in Maas.
 
     ```json
     {
-      "error": "kafka instance `kafka-main' has cr_namespace `infra' (CR `kafka-main'). Change the CR, or delete the CR to clear cr_namespace. The registration stays"
+      "error": "kafka instance `kafka-main' is managed by the MaaS operator in namespace `infra'. Change the CR instead, or delete the CR to hand the instance back to the manager REST API"
     }
     ```
 
@@ -1348,7 +1348,7 @@ This API allows remove Kafka instance from Maas.
 
     ```json
     {
-      "error": "kafka instance `kafka-main' has cr_namespace `infra' (CR `kafka-main'). Delete the CR to clear cr_namespace. The registration stays"
+      "error": "kafka instance `kafka-main' is managed by the MaaS operator in namespace `infra'. Change the CR instead, or delete the CR to hand the instance back to the manager REST API"
     }
     ```
 

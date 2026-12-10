@@ -45,21 +45,13 @@ type applyFailure struct {
 	stalled bool
 }
 
-func resolveKafkaInstance(instances []model.KafkaInstance, namespace, name, bootstrapHostKey string) instanceBinding {
+func resolveKafkaInstance(instances []model.KafkaInstance, namespace, bootstrapHostKey string) instanceBinding {
 	for i := range instances {
 		instance := &instances[i]
 		if instance.CRNamespace != namespace {
 			continue
 		}
-		if instance.CRName == name {
-			return instanceBinding{action: updateInstance, instanceID: instance.Id, currentDefault: instance.Default}
-		}
-		return instanceBinding{failure: &applyFailure{
-			reason:  reasonDuplicateNamespace,
-			message: fmt.Sprintf("namespace %q is already claimed by CR %q", namespace, instance.CRName),
-			// Clears when that CR is deleted, for example a rename that creates the new CR first.
-			stalled: false,
-		}}
+		return instanceBinding{action: updateInstance, instanceID: instance.Id, currentDefault: instance.Default}
 	}
 	for i := range instances {
 		instance := &instances[i]
@@ -87,21 +79,13 @@ func resolveKafkaInstance(instances []model.KafkaInstance, namespace, name, boot
 	return instanceBinding{action: registerInstance, instanceID: namespace}
 }
 
-func resolveRabbitInstance(instances []model.RabbitInstance, namespace, name, amqpURLKey string) instanceBinding {
+func resolveRabbitInstance(instances []model.RabbitInstance, namespace, amqpURLKey string) instanceBinding {
 	for i := range instances {
 		instance := &instances[i]
 		if instance.CRNamespace != namespace {
 			continue
 		}
-		if instance.CRName == name {
-			return instanceBinding{action: updateInstance, instanceID: instance.Id, currentDefault: instance.Default}
-		}
-		return instanceBinding{failure: &applyFailure{
-			reason:  reasonDuplicateNamespace,
-			message: fmt.Sprintf("namespace %q is already claimed by CR %q", namespace, instance.CRName),
-			// Clears when that CR is deleted, for example a rename that creates the new CR first.
-			stalled: false,
-		}}
+		return instanceBinding{action: updateInstance, instanceID: instance.Id, currentDefault: instance.Default}
 	}
 	for i := range instances {
 		instance := &instances[i]

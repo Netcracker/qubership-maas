@@ -151,7 +151,8 @@ Secret data keys are fixed. The CR names the Secret:
 | Secret | Keys |
 | --- | --- |
 | `spec.address.caCertSecretRef` | `ca.crt` |
-| Kafka `credentialsSecretRef` when SASL is set | `username`, `password` |
+| Kafka `credentials.admin.credentialsSecretRef` when SASL is set | `admin-username`, `admin-password` |
+| Kafka `credentials.client.credentialsSecretRef` when SASL is set | `client-username`, `client-password` |
 | Kafka `credentialsSecretRef` when `clientCert` is true | also `clientKey`, `clientCert` |
 | Rabbit `spec.credentialsSecretRef` | `username`, `password` (`username` is the REST user) |
 
@@ -192,7 +193,7 @@ that row's id in `status.alias`. Topics and vhosts stay on that id. A row alread
 `InvalidSpec` and is not taken over. Install-time `MAAS_KAFKA_INSTANCE_BODY` / `MAAS_RABBIT_INSTANCE_BODY` register
 first; the custom resource then adopts that row by URL.
 
-Delete removes the finalizer and clears `cr_namespace` and `cr_name` only. The registration, topics, and vhosts stay.
+Delete removes the finalizer and clears `cr_namespace` only. The registration, topics, and vhosts stay.
 REST can change that id again. While the operator is enabled, REST Update and Unregister of an owned row return
 `409`. While the operator is enabled and `DEFAULT_*_INSTANCE` is set for that kind, SetDefault and Register/Update
 with `default: true` also return `409`.

@@ -20,7 +20,7 @@ const (
 		"credentials": {"admin": [{"type": "SCRAM", "username": "a", "password": "plain:a"}], "client": [{"type": "SCRAM", "username": "c", "password": "plain:c"}]}}`
 )
 
-var operatorOwned = model.InstanceOwnership{CRNamespace: "infra", CRName: "main"}
+var operatorOwned = model.InstanceOwnership{CRNamespace: "infra"}
 
 type restLockCase struct {
 	name            string
@@ -103,7 +103,7 @@ func assertLockResponse(t *testing.T, handler fiber.Handler, body string, wantSt
 	if wantStatus == http.StatusConflict {
 		respBody, err := io.ReadAll(resp.Body)
 		assert.NoError(t, err)
-		assert.Contains(t, string(respBody), instanceRef+" is managed by the MaaS operator through CR `main' in namespace `infra'")
+		assert.Contains(t, string(respBody), instanceRef+" is managed by the MaaS operator in namespace `infra'")
 		assert.Contains(t, string(respBody), "delete the CR to hand the instance back")
 	}
 }

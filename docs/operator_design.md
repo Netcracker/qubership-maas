@@ -63,8 +63,9 @@ Architecture](#high-level-architecture).
 Agreements that drive implementation; detail lives in the linked sections below.
 
 1. **Address and Secrets.** One Kafka `spec.address` per CR (protocol and SASL on that address, not on credentials).
-   Secrets are referenced by **name only** in the CR namespace; data keys are fixed by contract (`username`, `password`,
-   `ca.crt`, and `clientKey` / `clientCert` for mTLS). See [CRD sketch](#crd-sketch) and [Secrets](#secrets).
+   Secrets are referenced by **name only** in the CR namespace; data keys are fixed by contract (Kafka `admin-username`,
+   `admin-password`, `client-username`, `client-password`; Rabbit `username`, `password`; `ca.crt`, and
+   `clientKey` / `clientCert` for mTLS). See [CRD sketch](#crd-sketch) and [Secrets](#secrets).
 2. **Delete vs REST.** Deleting the instance CR clears operator ownership on the PostgreSQL row and **unblocks** manager
    REST for that id; it does not Unregister. For development and testing, manager REST may still **Unregister** and
    remove the row (subject to topic/vhost FK checks). See [Delete](#delete) and [Delete with existing topics or
@@ -93,7 +94,7 @@ flowchart TD
   event --> load["Get CR from apiserver by Watch key namespace/name"]
   load -->|"NotFound"| skipNf["Skip"]
   load -->|"Get succeeded"| del{"Is it DELETE?\n(metadata.deletionTimestamp set)"}
-  del -->|"yes: kubectl delete, CR is Terminating"| orphan["Keep PG row. Clear cr_namespace and cr_name"]
+  del -->|"yes: kubectl delete, CR is Terminating"| orphan["Keep PG row. Clear cr_namespace"]
   orphan --> rmFin["PATCH CR metadata: remove finalizer. Apiserver then drops the CR"]
   del -->|"no: live CR"| claim{"Does this MaaS install claim the CR?\n(we own spec.operatorNamespace)"}
   claim -->|"no"| stop["Stop. Do not PATCH status"]
@@ -155,7 +156,7 @@ row with the CR (one SELECT); a missing, re-owned, or edited row is applied agai
 - **Operator optional.** Helm `OPERATOR_ENABLED` enables or disables Watch + ProcessCR. See [Backward compatibility and
   downgrade](#backward-compatibility-and-downgrade).
 - **Delete keeps the PG row.** There is no `deletionPolicy`. `kubectl delete` on the CR always leaves the instance in
-  PostgreSQL and hands it back to manager REST (`cr_namespace` and `cr_name` cleared). See
+  PostgreSQL and hands it back to manager REST (`cr_namespace` cleared). See
   [Delete](#delete).
 - **Finalizer.** Add `maas.netcracker.com/instance` before Register or Update can write ownership. Without it,
   `kubectl delete` can drop the CR before ownership is cleared, and REST stays locked on that row. See [Delete](#delete).
@@ -169,12 +170,8 @@ row with the CR (one SELECT); a missing, re-owned, or edited row is applied agai
 - **cr_namespace.** PG text. Set after the operator Register/adopt. Existing REST rows stay empty until a
   CR writes that id. While the operator is enabled, manager REST may Update only while this is empty; after it is set,
   REST of that id is rejected. See [CR vs REST](#cr-vs-rest).
-- **cr_name.** PG text, the owning CR's `metadata.name`. Kept only to prohibit a second CR of that kind in the
-  namespace. Kubernetes still accepts the object; the `cr_namespace` index only stops a second row. Same name →
-  Update. Different name → `DuplicateNamespace`. Not a join key and not the REST lock.
-- **One broker per namespace.** At most one claimed `KafkaInstance` and one claimed `RabbitInstance` per namespace. A
-  second CR of that kind in the namespace gets `DuplicateNamespace`. See [Name and id in the
-  database](#name-and-id-in-the-database).
+- **One broker per namespace.** At most one claimed row per namespace for each kind. A second CR of that kind in the
+  namespace Updates that row. See [Name and id in the database](#name-and-id-in-the-database).
 - **Default.** MaaS Application `DEFAULT_KAFKA_INSTANCE` / `DEFAULT_RABBIT_INSTANCE` (broker namespace: the CR
   `metadata.namespace`). Empty: first Register is default. Named CR becomes default when it appears. See [Default
   instance](#default-instance).
@@ -431,7 +428,7 @@ spec:
       name: kafka-ca
   credentials:                         # required. admin and client are both required
     admin:                             # one object. MaaS connects and manages topics with it
-      credentialsSecretRef:            # Secret in this namespace. Keys are fixed: username, password
+      credentialsSecretRef:            # Secret in this namespace. Keys are fixed: admin-username, admin-password
         name: kafka-admin
     client:                            # one object. Returned to applications with topic responses
       credentialsSecretRef:
@@ -481,7 +478,7 @@ status:
 | `spec.credentials.admin` | Yes | One credential. MaaS connects to `address` with it. |
 | `spec.credentials.client` | Yes | One credential, returned to applications. Only combinations the client libraries support (CEL): see [Client library compatibility](#client-library-compatibility). |
 | credential `clientCert` | No | `true`: mTLS. Only with `SSL` / `SASL_SSL` (CEL). Default `false`. |
-| credential `credentialsSecretRef` | When there is something to read | `{name}` same NS. Required when `saslMechanism` is set or `clientCert` is true, forbidden otherwise (CEL). Secret.data keys are fixed: `username` + `password` when SASL; also `clientKey` + `clientCert` when `clientCert` is true. |
+| credential `credentialsSecretRef` | When there is something to read | `{name}` same NS. Required when `saslMechanism` is set or `clientCert` is true, forbidden otherwise (CEL). Secret.data keys are fixed: `admin-username` + `admin-password` (admin) or `client-username` + `client-password` (client) when SASL; also `clientKey` + `clientCert` when `clientCert` is true. Admin and client may name the same Secret. |
 
 The MaaS auth `type` is derived, not written:
 
@@ -563,7 +560,9 @@ CEL on `client` rejects what no library can use, and names a form that works, ex
 - `SASL_PLAINTEXT` + `PLAIN` (row 2) is accepted; old libraries still cannot connect until they are updated.
 
 CR examples for each row. Only the fields that differ are shown; every CR also has `operatorNamespace` and `admin`.
-Secret data keys are fixed by contract (`username`, `password`, `clientKey`, `clientCert`, CA `ca.crt`).
+Secret data keys are fixed by contract (`client-username`, `client-password` for the client and `admin-username`,
+`admin-password` for the admin, `clientKey`, `clientCert`, CA `ca.crt`). In the table, username and password mean the
+`client-*` keys.
 
 1. No auth, no TLS:
 
@@ -799,8 +798,8 @@ metadata:
   namespace: kafka-infra
 type: Opaque
 stringData:                       # credentials.admin (SASL_SSL, SCRAM)
-  username: admin
-  password: "..."
+  admin-username: admin
+  admin-password: "..."
 ---
 apiVersion: v1
 kind: Secret
@@ -809,8 +808,8 @@ metadata:
   namespace: kafka-infra
 type: Opaque
 stringData:                       # credentials.client. With clientCert: also clientKey and clientCert
-  username: app-client
-  password: "..."
+  client-username: app-client
+  client-password: "..."
 ---
 apiVersion: v1
 kind: Secret
@@ -914,17 +913,16 @@ Add a **new operator layer** (not a new DB table):
   entry each, its auth type derived from `address.protocol` + `saslMechanism` + `clientCert` ([Resource
   Fields](#resource-fields)). Neither needs a Secret (for example `PLAINTEXT` and `SSL` without `clientCert`) →
   `Credentials` nil. MaaS accepts both roles or neither, so CEL requires `admin` and `client` to both need a Secret or
-  both not. Secret.data keys are fixed (`username`, `password`, `clientKey`, `clientCert`, CA `ca.crt`). Secrets hold
+  both not. Secret.data keys are fixed (`admin-username` / `admin-password` for admin, `client-username` /
+  `client-password` for client, `clientKey`, `clientCert`, CA `ca.crt`). Secrets hold
   the raw password; the mapper sends `plain:<password>`, the only password format MaaS accepts. Rabbit Secret
   `username` is copied into the REST `User` field.
 - Apply still calls `KafkaInstanceService` / `RabbitInstanceService` with that model. No SecretRef in the service.
   `SetDefault` is driven by `DEFAULT_KAFKA_INSTANCE` / `DEFAULT_RABBIT_INSTANCE` after Register/Update ([Default
   instance](#default-instance)).
 
-Optional DB columns on the instance row (`cr_namespace`, `cr_name`) are schema extras, not a second instance
-struct. `cr_namespace` is the owning CR namespace. Existing rows:
-`cr_namespace` empty until a CR writes them. `cr_name` is that CR's `metadata.name`, kept only to prohibit a second
-CR of that kind in the namespace. It is not a join key.
+`cr_namespace` on the instance row is a schema extra, not a second instance struct. It is the owning CR namespace.
+Existing rows stay empty until a CR writes them.
 
 ```mermaid
 flowchart LR
@@ -1205,10 +1203,8 @@ The join to a PG row is the **unique URL / host set**, not `GetById(name)` or `G
 **One broker per namespace.** At most one claimed `KafkaInstance` and one claimed `RabbitInstance` per namespace.
 External brokers each get their own dedicated namespace (the name is not fixed) so that rule still holds. The
 `externallyManaged` topic property stays until a separate topic kind replaces it. Migration 31: partial unique index
-`(cr_namespace) WHERE cr_namespace <> ''`. That index stops a second row. `cr_name` stores `metadata.name` of the CR
-that owns the row and is kept only to prohibit a second CR of that kind in the namespace: Kubernetes still accepts
-the object. When `cr_namespace` already matches, the same `cr_name` is an Update and a different `cr_name` is
-`DuplicateNamespace`. `cr_name` is not a join key and not the REST lock. `DEFAULT_*_INSTANCE` is that namespace.
+`(cr_namespace) WHERE cr_namespace <> ''`. That index stops a second row. A second CR of that kind in the namespace
+Updates the row that already has this `cr_namespace`. `DEFAULT_*_INSTANCE` is that namespace.
 
 `MAAS_KAFKA_INSTANCE_BODY` / `MAAS_RABBIT_INSTANCE_BODY` stay fully supported and are applied **first**. They Register
 PG rows (`id` + URLs) before any CR. They are not a namespace allowlist. A CR then adopts that row by URL set and
@@ -1223,10 +1219,7 @@ spec URLs changed (recovery, new listener). Join-by-URL is only for first bind (
 
 ```text
 A row already has cr_namespace == this CR namespace
-  → cr_name is this CR
-        → UPDATE that row (keep id), even if the URL / host set changed
-  → cr_name is another CR
-        → DuplicateNamespace, no write
+  → UPDATE that row (keep id), even if the URL / host set changed
 
 Else URL set not in PG
   → INSERT  id = CR namespace, cr_namespace = CR namespace
@@ -1293,8 +1286,8 @@ database](#name-and-id-in-the-database). The first matching CR **Updates** the r
 
 **Migrate back to REST.** Two ways, never two writers on a live CR:
 
-- Delete the CR. ProcessCR clears `cr_namespace` and `cr_name` on the row before
-  removing the finalizer. The row stays; manager REST may Update/Unregister it again.
+- Delete the CR. ProcessCR clears `cr_namespace` on the row before removing the finalizer. The row stays; manager
+  REST may Update/Unregister it again.
 - `OPERATOR_ENABLED=false`. The REST lock is enforced only while the operator is enabled, so REST works on every row.
   Rows keep `cr_namespace` set; turning the operator back on locks them again.
 
@@ -1368,7 +1361,7 @@ sequenceDiagram
   CR->>API: kubectl delete
   API->>CR: deletionTimestamp object stays because finalizer
   API->>Pod: enqueue
-  Pod->>Svc: clear cr_namespace and cr_name
+  Pod->>Svc: clear cr_namespace
   Svc->>DB: keep row
   Pod->>CR: remove finalizer
   Note over API: object gone, PG row stays
@@ -1379,9 +1372,8 @@ must not Register/Update/Unregister.
 
 ##### Create vs update
 
-- A row already has this `cr_namespace` and a **different** CR name → `DuplicateNamespace`, no write.
-- A row already has this `cr_namespace` and **this** CR name → **Update** that id (URL change, Secret rotation, spec
-  edits). Do not join by URL first.
+- A row already has this `cr_namespace` → **Update** that id (URL change, Secret rotation, spec edits), including
+  when another CR name in that namespace reconciles. Do not join by URL first.
 - Else find the row by URL / host set ([Name and id](#name-and-id-in-the-database)).
 - **Register** only if no row has that URL set (`id` = CR namespace).
 - **Adopt** if a row hits and `cr_namespace` is empty (any host, including in-cluster DNS of another namespace).
@@ -1400,14 +1392,14 @@ We add it **before Register or Update can write ownership** (not in the delete h
 - If adding the finalizer fails, no broker row is written. If the broker write fails, delete can still remove the
   finalizer once it confirms that there is no owned row to release.
 
-On delete: see `deletionTimestamp` → clear `cr_namespace` / `cr_name` → **remove** the
+On delete: see `deletionTimestamp` → clear `cr_namespace` → **remove** the
 finalizer. That is the only moment the finalizer “does work”. `PATCH status Registered` is a separate write to
 `status.conditions`; it is not the finalizer.
 
 #### Delete
 
 There is no `deletionPolicy` and no `managed_by_operator`. Deleting the CR always keeps the PG row. ProcessCR clears
-`cr_namespace` and `cr_name`, which is what unlocks manager REST for that id.
+`cr_namespace`, which is what unlocks manager REST for that id.
 
 ##### How delete works (and why deletionTimestamp exists)
 
@@ -1437,7 +1429,7 @@ sequenceDiagram
   Note over CR: Terminating finalizer still set
   API->>Pod: enqueue
   Pod->>CR: Get deletionTimestamp set
-  Pod->>Svc: clear cr_namespace and cr_name
+  Pod->>Svc: clear cr_namespace
   Pod->>CR: remove finalizer leave MaaS row
   API->>API: finalizers empty delete from etcd
 ```

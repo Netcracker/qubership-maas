@@ -63,7 +63,7 @@ func TestInstanceOperatorMigrations(t *testing.T) {
 		for _, table := range []string{"kafka_instances", "rabbit_instances"} {
 			var unmanaged int
 			_, err = dbPg.QueryOne(pgv10.Scan(&unmanaged), `SELECT count(*) FROM `+table+
-				` WHERE cr_namespace = '' AND cr_name = ''`)
+				` WHERE cr_namespace = ''`)
 			require.NoError(t, err)
 			var total int
 			_, err = dbPg.QueryOne(pgv10.Scan(&total), `SELECT count(*) FROM `+table)
@@ -96,14 +96,14 @@ func TestInstanceOperatorMigrations(t *testing.T) {
 			{"kafka_instances", "kafka-old", "kafka-downgraded", KafkaCrNamespaceUniqueIndex},
 			{"rabbit_instances", "rabbit-old", "rabbit-other", RabbitCrNamespaceUniqueIndex},
 		} {
-			_, err = dbPg.Exec(`UPDATE `+tc.table+` SET cr_namespace = 'infra', cr_name = 'a' WHERE id = ?`, tc.owner)
+			_, err = dbPg.Exec(`UPDATE `+tc.table+` SET cr_namespace = 'infra' WHERE id = ?`, tc.owner)
 			require.NoError(t, err, tc.table)
-			_, err = dbPg.Exec(`UPDATE `+tc.table+` SET cr_namespace = 'infra', cr_name = 'b' WHERE id = ?`, tc.second)
+			_, err = dbPg.Exec(`UPDATE `+tc.table+` SET cr_namespace = 'infra' WHERE id = ?`, tc.second)
 			assert.ErrorContains(t, err, tc.index, tc.table)
 
-			_, err = dbPg.Exec(`UPDATE `+tc.table+` SET cr_namespace = '', cr_name = '' WHERE id = ?`, tc.owner)
+			_, err = dbPg.Exec(`UPDATE `+tc.table+` SET cr_namespace = '' WHERE id = ?`, tc.owner)
 			require.NoError(t, err, tc.table)
-			_, err = dbPg.Exec(`UPDATE `+tc.table+` SET cr_namespace = 'infra', cr_name = 'b' WHERE id = ?`, tc.second)
+			_, err = dbPg.Exec(`UPDATE `+tc.table+` SET cr_namespace = 'infra' WHERE id = ?`, tc.second)
 			assert.NoError(t, err, tc.table)
 		}
 	})

@@ -39,7 +39,8 @@ names `mkafi` / `mrabi`). Credentials SHALL be read from Secrets in the same nam
 
 The operator SHALL map CR + Secrets into existing `model.KafkaInstance` / `RabbitInstance`. Those models and manager
 REST SHALL keep resolved credentials, not SecretRef or `operatorNamespace`. Secret refs SHALL be `{name}` only.
-Secret.data keys SHALL be fixed: Kafka SASL `username` / `password`, mTLS also `clientKey` / `clientCert`, CA `ca.crt`,
+Secret.data keys SHALL be fixed: Kafka SASL admin `admin-username` / `admin-password` and client `client-username` /
+`client-password` (admin and client MAY name the same Secret), mTLS also `clientKey` / `clientCert`, CA `ca.crt`,
 Rabbit `username` / `password`.
 
 #### Scenario: Mapper does not set Default
@@ -191,8 +192,8 @@ NOT be on spec.
 
 ### Requirement: CR delete keeps the PostgreSQL row
 
-While Terminating, ProcessCR SHALL keep the PG row, clear `cr_namespace` and
-`cr_name`, then remove the finalizer. There SHALL be no `deletionPolicy`. Topics and vhosts SHALL NOT block CR delete.
+While Terminating, ProcessCR SHALL keep the PG row, clear `cr_namespace`, then remove the finalizer. There SHALL be no
+`deletionPolicy`. Topics and vhosts SHALL NOT block CR delete.
 Manager REST Unregister SHALL still return 400 when dependents remain.
 
 #### Scenario: Delete before the first ownership write
@@ -205,7 +206,7 @@ Manager REST Unregister SHALL still return 400 when dependents remain.
 
 - GIVEN a claimed CR whose PG row exists, with or without topics or vhosts
 - WHEN the CR is deleted
-- THEN `cr_namespace` and `cr_name` SHALL be cleared on the row
+- THEN `cr_namespace` SHALL be cleared on the row
 - AND the finalizer SHALL be removed
 - AND the PG row SHALL remain
 - AND manager REST SHALL be able to Update or Unregister that id
@@ -238,17 +239,9 @@ SHALL be independent.
 
 #### Scenario: Second CR of a kind in one namespace
 
-- GIVEN a row with `cr_namespace` X owned by CR X/A
-- WHEN ProcessCR applies claimed CR X/B of the same kind
-- THEN status SHALL be `Ready=False` `Stalled=False` phase `BackingOff` reason `DuplicateNamespace`, and the message
-  SHALL name CR X/A
-- AND ProcessCR SHALL NOT Register or Update, and SHALL retry with backoff
-
-#### Scenario: Deleting the owner CR frees the namespace
-
-- GIVEN CR X/B is backing off with `DuplicateNamespace` and CR X/A was then deleted
-- WHEN the next retry of CR X/B runs
-- THEN the namespace rule SHALL NOT reject it and CR X/B SHALL be applied without a manual step
+- GIVEN a row with `cr_namespace` X
+- WHEN ProcessCR applies another claimed CR of the same kind in namespace X
+- THEN ProcessCR SHALL Update that row and keep the id
 
 #### Scenario: REST lock off while operator disabled
 
@@ -357,7 +350,7 @@ rename an existing PG `id`.
 
 #### Scenario: Same owner updates
 
-- GIVEN a PG row whose `cr_namespace` equals the CR namespace and `cr_name` equals the CR name
+- GIVEN a PG row whose `cr_namespace` equals the CR namespace
 - WHEN ProcessCR applies
 - THEN it SHALL Update that row and keep the id
 - AND it SHALL do so even when the CR URL / host set differs from the row

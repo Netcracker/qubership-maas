@@ -45,7 +45,7 @@ func (r *KafkaReconciler) releaseKafka(ctx context.Context, cr *maasv1.KafkaInst
 		return err
 	}
 	for _, instance := range listedInstances(stored) {
-		if instance.CRNamespace == cr.Namespace && instance.CRName == cr.Name {
+		if instance.CRNamespace == cr.Namespace {
 			log.InfoC(ctx, "KafkaInstance %s/%s: deleting, clearing ownership of instance %s", cr.Namespace, cr.Name, instance.Id)
 			if err := r.Kafka.ClearOperatorOwnership(ctx, instance.Id); err != nil {
 				return err
@@ -69,7 +69,7 @@ func (r *RabbitReconciler) releaseRabbit(ctx context.Context, cr *maasv1.RabbitI
 		return err
 	}
 	for _, instance := range listedInstances(stored) {
-		if instance.CRNamespace == cr.Namespace && instance.CRName == cr.Name {
+		if instance.CRNamespace == cr.Namespace {
 			log.InfoC(ctx, "RabbitInstance %s/%s: deleting, clearing ownership of instance %s", cr.Namespace, cr.Name, instance.Id)
 			if err := r.Rabbit.ClearOperatorOwnership(ctx, instance.Id); err != nil {
 				return err

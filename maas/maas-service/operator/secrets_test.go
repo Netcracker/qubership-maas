@@ -128,8 +128,8 @@ func TestMapKafkaSecretErrors(t *testing.T) {
 		{name: "no credentials Secret", cr: saslWithoutSecret(), loadedSecretsMap: map[string]secretData{}, wantMessage: "credentials Secret is required"},
 		{
 			name: "missing username", cr: saslKafka("kafka-main", "kafka-infra"),
-			loadedSecretsMap: map[string]secretData{"creds": {values: map[string]string{secretKeyPassword: "p"}}},
-			wantMessage:      secretKeyUsername,
+			loadedSecretsMap: map[string]secretData{"creds": {values: map[string]string{secretKeyAdminPassword: "p"}}},
+			wantMessage:      secretKeyAdminUsername,
 		},
 	}
 	for _, tt := range tests {

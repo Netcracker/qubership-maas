@@ -21,7 +21,6 @@ func mapKafkaCrToInstanceRegistration(cr *maasv1.KafkaInstance, loadedSecretsMap
 		Addresses:    map[model.KafkaProtocol][]string{protocol: append([]string(nil), cr.Spec.Address.BootstrapServers...)},
 		InstanceOwnership: model.InstanceOwnership{
 			CRNamespace: cr.Namespace,
-			CRName:      cr.Name,
 		},
 	}
 	if ref := cr.Spec.Address.CaCertSecretRef; ref != nil {
@@ -31,11 +30,11 @@ func mapKafkaCrToInstanceRegistration(cr *maasv1.KafkaInstance, loadedSecretsMap
 		}
 		instance.CACert = cert
 	}
-	admin, err := mapKafkaCredential(cr.Spec.Address, cr.Spec.Credentials.Admin, loadedSecretsMap)
+	admin, err := mapKafkaCredential(cr.Spec.Address, cr.Spec.Credentials.Admin, loadedSecretsMap, secretKeyAdminUsername, secretKeyAdminPassword)
 	if err != nil {
 		return nil, err
 	}
-	clientCredential, err := mapKafkaCredential(cr.Spec.Address, cr.Spec.Credentials.Client, loadedSecretsMap)
+	clientCredential, err := mapKafkaCredential(cr.Spec.Address, cr.Spec.Credentials.Client, loadedSecretsMap, secretKeyClientUsername, secretKeyClientPassword)
 	if err != nil {
 		return nil, err
 	}
@@ -51,7 +50,7 @@ func mapKafkaCrToInstanceRegistration(cr *maasv1.KafkaInstance, loadedSecretsMap
 	return instance, nil
 }
 
-func mapKafkaCredential(address maasv1.KafkaAddress, kafkaCredential maasv1.KafkaCredential, loadedSecretsMap map[string]secretData) (*model.KafkaCredentials, error) {
+func mapKafkaCredential(address maasv1.KafkaAddress, kafkaCredential maasv1.KafkaCredential, loadedSecretsMap map[string]secretData, usernameKey, passwordKey string) (*model.KafkaCredentials, error) {
 	authType, credentialNeeded := kafkaAuthType(address.Protocol, address.SaslMechanism, kafkaCredential.ClientCert)
 	if !credentialNeeded {
 		return nil, nil
@@ -62,11 +61,11 @@ func mapKafkaCredential(address maasv1.KafkaAddress, kafkaCredential maasv1.Kafk
 	secretName := kafkaCredential.CredentialsSecretRef.Name
 	mappedCredential := &model.KafkaCredentials{AuthType: authType}
 	if address.SaslMechanism != "" {
-		username, err := secretValue(loadedSecretsMap, secretName, secretKeyUsername)
+		username, err := secretValue(loadedSecretsMap, secretName, usernameKey)
 		if err != nil {
 			return nil, err
 		}
-		password, err := secretValue(loadedSecretsMap, secretName, secretKeyPassword)
+		password, err := secretValue(loadedSecretsMap, secretName, passwordKey)
 		if err != nil {
 			return nil, err
 		}
@@ -139,7 +138,6 @@ func mapRabbitCrToInstanceRegistration(cr *maasv1.RabbitInstance, loadedSecretsM
 		Default:  false,
 		InstanceOwnership: model.InstanceOwnership{
 			CRNamespace: cr.Namespace,
-			CRName:      cr.Name,
 		},
 	}, nil
 }
@@ -196,7 +194,7 @@ func rabbitURLKey(raw string) string {
 // or nil when they match. Default is left to the Default condition.
 func kafkaRowDrift(rows []model.KafkaInstance, cr *maasv1.KafkaInstance, mapped *model.KafkaInstance) []string {
 	for _, row := range rows {
-		if row.CRNamespace != cr.Namespace || row.CRName != cr.Name {
+		if row.CRNamespace != cr.Namespace {
 			continue
 		}
 		if row.Id != cr.Status.Alias {
@@ -226,7 +224,7 @@ func rabbitRowDrift(rows []model.RabbitInstance, cr *maasv1.RabbitInstance, mapp
 	desired := *mapped
 	desired.FillDefaults()
 	for _, row := range rows {
-		if row.CRNamespace != cr.Namespace || row.CRName != cr.Name {
+		if row.CRNamespace != cr.Namespace {
 			continue
 		}
 		if row.Id != cr.Status.Alias {

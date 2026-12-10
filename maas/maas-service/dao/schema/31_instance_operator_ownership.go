@@ -21,10 +21,9 @@ func init() {
 			{"kafka_instances", KafkaCrNamespaceUniqueIndex},
 			{"rabbit_instances", RabbitCrNamespaceUniqueIndex},
 		} {
-			log.InfoC(ctx, "Adding operator ownership columns to '%s'...", table.name)
+			log.InfoC(ctx, "Adding operator ownership column to '%s'...", table.name)
 			if _, err := db.Exec(`ALTER TABLE ` + table.name + `
-						ADD COLUMN IF NOT EXISTS cr_namespace text NOT NULL DEFAULT '',
-						ADD COLUMN IF NOT EXISTS cr_name text NOT NULL DEFAULT ''`); err != nil {
+						ADD COLUMN IF NOT EXISTS cr_namespace text NOT NULL DEFAULT ''`); err != nil {
 				return err
 			}
 			// One broker per namespace: at most one CR-managed row per CR namespace and kind.

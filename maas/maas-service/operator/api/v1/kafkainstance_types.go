@@ -75,7 +75,8 @@ type KafkaCredential struct {
 	// +optional
 	ClientCert bool `json:"clientCert,omitempty"`
 	// CredentialsSecretRef is required when saslMechanism is set or clientCert is true.
-	// Secret data keys are username and password, plus clientKey and clientCert when clientCert is true.
+	// Secret data keys are admin-username and admin-password for admin, client-username and client-password for client,
+	// plus clientKey and clientCert when clientCert is true. Admin and client may name the same Secret.
 	// +optional
 	CredentialsSecretRef *SecretNameRef `json:"credentialsSecretRef,omitempty"`
 }

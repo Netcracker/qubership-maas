@@ -58,9 +58,9 @@ func rejectIfOperatorManaged(ctx context.Context, brokerType, id string, ownersh
 	if !ownership.Managed() {
 		return nil
 	}
-	return utils.LogError(log, ctx, "%s instance `%s' is managed by the MaaS operator through CR `%s' in namespace `%s'. "+
+	return utils.LogError(log, ctx, "%s instance `%s' is managed by the MaaS operator in namespace `%s'. "+
 		"Change the CR instead, or delete the CR to hand the instance back to the manager REST API: %w",
-		brokerType, id, ownership.CRName, ownership.CRNamespace, msg.Conflict)
+		brokerType, id, ownership.CRNamespace, msg.Conflict)
 }
 
 // A configured default is selected by the operator, including when a REST body asks to set it.

@@ -153,7 +153,6 @@ func (k KafkaInstancesDaoImpl) ClearOperatorOwnership(ctx context.Context, insta
 	return k.base.UsingDb(ctx, func(cnn *gorm.DB) error {
 		return cnn.Model(&model.KafkaInstance{}).Where("id = ?", instanceId).Updates(map[string]any{
 			"cr_namespace": "",
-			"cr_name":      "",
 		}).Error
 	})
 }

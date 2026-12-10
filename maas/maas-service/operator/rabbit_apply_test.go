@@ -61,27 +61,30 @@ func TestRabbitApplyWriteFailures(t *testing.T) {
 	}
 }
 
-func TestRabbitApplyDuplicateNamespaceBacksOff(t *testing.T) {
+func TestRabbitApplyOverwritesSameNamespace(t *testing.T) {
 	ctx := context.Background()
 	cl := instanceClient(rabbitCR(), rabbitSecret())
 	svc := mock_instance.NewMockRabbitInstanceService(gomock.NewController(t))
-	svc.EXPECT().GetRabbitInstances(gomock.Any()).Return(&[]model.RabbitInstance{{Id: "kept", CRNamespace: "rabbit-infra", CRName: "other"}}, nil)
+	svc.EXPECT().GetRabbitInstances(gomock.Any()).Return(&[]model.RabbitInstance{{Id: "kept", CRNamespace: "rabbit-infra"}}, nil)
+	svc.EXPECT().Update(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, inst *model.RabbitInstance) (*model.RabbitInstance, error) {
+		assert.Equal(t, "kept", inst.Id)
+		assert.Equal(t, "rabbit-infra", inst.CRNamespace)
+		return inst, nil
+	})
+	svc.EXPECT().GetDefault(gomock.Any()).Return(&model.RabbitInstance{Id: "kept", Default: true}, nil)
 
-	result, err := (&RabbitReconciler{Client: cl, CloudNamespace: "maas", Rabbit: svc}).Reconcile(ctx, request("rabbit-infra", "main"))
-	require.Error(t, err)
-	assert.Zero(t, result.RequeueAfter)
+	_, err := (&RabbitReconciler{Client: cl, CloudNamespace: "maas", Rabbit: svc}).Reconcile(ctx, request("rabbit-infra", "main"))
+	require.NoError(t, err)
 	stored := storedRabbit(t, cl)
-	assert.Equal(t, phaseBackingOff, stored.Status.Phase)
-	assert.Zero(t, stored.Status.ObservedGeneration)
-	assert.Equal(t, reasonDuplicateNamespace, meta.FindStatusCondition(stored.Status.Conditions, conditionReady).Reason)
-	assert.Equal(t, metav1.ConditionFalse, meta.FindStatusCondition(stored.Status.Conditions, conditionStalled).Status)
+	assert.Equal(t, "kept", stored.Status.Alias)
+	assert.Equal(t, reasonRegistered, meta.FindStatusCondition(stored.Status.Conditions, conditionReady).Reason)
 }
 
 func TestRabbitSkippedApplyStillAppliesNewDefaultParam(t *testing.T) {
 	ctx := context.Background()
 	cl := instanceClient(rabbitCR(), rabbitSecret())
 	svc := mock_instance.NewMockRabbitInstanceService(gomock.NewController(t))
-	rows := []model.RabbitInstance{{Id: "rabbit-infra", CRNamespace: "rabbit-infra", CRName: "main", Default: true}}
+	rows := []model.RabbitInstance{{Id: "rabbit-infra", CRNamespace: "rabbit-infra", Default: true}}
 	svc.EXPECT().GetRabbitInstances(gomock.Any()).Return(&rows, nil).Times(2)
 	svc.EXPECT().Update(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, inst *model.RabbitInstance) (*model.RabbitInstance, error) {
 		assert.True(t, inst.Default, "update keeps the stored default flag")

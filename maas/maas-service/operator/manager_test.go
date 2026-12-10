@@ -200,7 +200,7 @@ func TestOperatorEnabledEnvReachesRestLock(t *testing.T) {
 	kafka := mock_instance.NewMockKafkaInstanceService(mockCtrl)
 	kafka.EXPECT().GetById(gomock.Any(), "kafka-main").Return(&model.KafkaInstance{
 		Id:                "kafka-main",
-		InstanceOwnership: model.InstanceOwnership{CRNamespace: "infra", CRName: "main"},
+		InstanceOwnership: model.InstanceOwnership{CRNamespace: "infra"},
 	}, nil)
 
 	c := controller.NewInstanceController(kafka, nil, nil, controller.OperatorSettings{

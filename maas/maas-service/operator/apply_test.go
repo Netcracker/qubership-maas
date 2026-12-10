@@ -36,7 +36,6 @@ func TestApplyRegistersAndSetsAlias(t *testing.T) {
 		assert.Equal(t, "kafka-infra", inst.Id)
 		assert.False(t, inst.Default)
 		assert.Equal(t, "kafka-infra", inst.CRNamespace)
-		assert.Equal(t, "kafka-main", inst.CRName)
 		return inst, nil
 	})
 	expectKafkaDefault(svc, "kafka-infra")
@@ -68,14 +67,14 @@ func TestApplyRegistersAndSetsAlias(t *testing.T) {
 func TestApplySecretErrorKeepsAliasEmpty(t *testing.T) {
 	ctx := context.Background()
 	cr := saslKafka("kafka-main", "kafka-infra")
-	cl := instanceClient(cr, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "creds", Namespace: "kafka-infra"}, Data: map[string][]byte{secretKeyUsername: []byte("app")}})
+	cl := instanceClient(cr, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "creds", Namespace: "kafka-infra"}, Data: kafkaBrokerSecretData("app", "")})
 	svc := mock_instance.NewMockKafkaInstanceService(gomock.NewController(t))
 
 	_, err := (&KafkaReconciler{Client: cl, CloudNamespace: "maas", Kafka: svc}).
 		Reconcile(ctx, request("kafka-infra", "kafka-main"))
 	require.Error(t, err)
 	assert.NotContains(t, err.Error(), "app")
-	assert.Contains(t, err.Error(), secretKeyPassword)
+	assert.Contains(t, err.Error(), secretKeyAdminPassword)
 
 	stored := &maasv1.KafkaInstance{}
 	require.NoError(t, cl.Get(ctx, types.NamespacedName{Namespace: "kafka-infra", Name: "kafka-main"}, stored))
@@ -93,7 +92,7 @@ func TestApplyHealthCheckFailedDoesNotDropAPreviousRow(t *testing.T) {
 	cl := instanceClient(cr)
 	svc := mock_instance.NewMockKafkaInstanceService(gomock.NewController(t))
 	svc.EXPECT().GetKafkaInstances(gomock.Any()).Return(&[]model.KafkaInstance{{
-		Id: "kafka-infra", CRNamespace: "kafka-infra", CRName: "kafka-main",
+		Id: "kafka-infra", CRNamespace: "kafka-infra",
 		Addresses: map[model.KafkaProtocol][]string{model.Plaintext: {"kafka:9092"}},
 	}}, nil)
 	svc.EXPECT().Update(gomock.Any(), gomock.Any()).Return(nil, fmt.Errorf("unable to check health of instance: password=plain:hidden: %w", msg.BadRequest))
@@ -109,28 +108,29 @@ func TestApplyHealthCheckFailedDoesNotDropAPreviousRow(t *testing.T) {
 	assert.Equal(t, metav1.ConditionFalse, meta.FindStatusCondition(stored.Status.Conditions, conditionStalled).Status)
 }
 
-func TestApplyDuplicateNamespaceDoesNotWrite(t *testing.T) {
+func TestApplyOverwritesSameNamespace(t *testing.T) {
 	ctx := context.Background()
 	cr := plaintextKafka("other", "kafka-infra")
 	cl := instanceClient(cr)
 	svc := mock_instance.NewMockKafkaInstanceService(gomock.NewController(t))
 	svc.EXPECT().GetKafkaInstances(gomock.Any()).Return(&[]model.KafkaInstance{{
-		Id: "kept", CRNamespace: "kafka-infra", CRName: "main",
+		Id: "kept", CRNamespace: "kafka-infra",
 	}}, nil)
+	svc.EXPECT().Update(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, inst *model.KafkaInstance) (*model.KafkaInstance, error) {
+		assert.Equal(t, "kept", inst.Id)
+		assert.Equal(t, "kafka-infra", inst.CRNamespace)
+		return inst, nil
+	})
+	expectKafkaDefault(svc, "kept")
 
-	result, err := (&KafkaReconciler{Client: cl, CloudNamespace: "maas", Kafka: svc, ResyncInterval: time.Minute}).
+	_, err := (&KafkaReconciler{Client: cl, CloudNamespace: "maas", Kafka: svc, ResyncInterval: time.Minute}).
 		Reconcile(ctx, request("kafka-infra", "other"))
-	require.Error(t, err, "retried with backoff, so a create-first rename completes once the old CR is gone")
-	assert.Zero(t, result.RequeueAfter)
+	require.NoError(t, err)
 
 	stored := &maasv1.KafkaInstance{}
 	require.NoError(t, cl.Get(ctx, types.NamespacedName{Namespace: "kafka-infra", Name: "other"}, stored))
-	assert.Empty(t, stored.Status.Alias)
-	assert.Equal(t, phaseBackingOff, stored.Status.Phase)
-	ready := meta.FindStatusCondition(stored.Status.Conditions, conditionReady)
-	assert.Equal(t, reasonDuplicateNamespace, ready.Reason)
-	assert.Contains(t, ready.Message, "main")
-	assert.Equal(t, metav1.ConditionFalse, meta.FindStatusCondition(stored.Status.Conditions, conditionStalled).Status)
+	assert.Equal(t, "kept", stored.Status.Alias)
+	assert.Equal(t, reasonRegistered, meta.FindStatusCondition(stored.Status.Conditions, conditionReady).Reason)
 }
 
 func TestApplyAdoptsUnmanagedRow(t *testing.T) {
@@ -163,7 +163,7 @@ func TestApplySkipThenRefreshThenRotation(t *testing.T) {
 	cr := saslKafka("kafka-main", "kafka-infra")
 	secret := &corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{Name: "creds", Namespace: "kafka-infra"},
-		Data:       map[string][]byte{secretKeyUsername: []byte("app"), secretKeyPassword: []byte("one")},
+		Data:       kafkaBrokerSecretData("app", "one"),
 	}
 	cl := instanceClient(cr, secret)
 	svc := mock_instance.NewMockKafkaInstanceService(gomock.NewController(t))
@@ -209,7 +209,8 @@ func TestApplySkipThenRefreshThenRotation(t *testing.T) {
 	assert.NotEqual(t, registerRequestID, stored.Status.LastRequestId, "every apply gets a new request id")
 
 	require.NoError(t, cl.Get(ctx, types.NamespacedName{Namespace: "kafka-infra", Name: "creds"}, secret))
-	secret.Data[secretKeyPassword] = []byte("two")
+	secret.Data[secretKeyAdminPassword] = []byte("two")
+	secret.Data[secretKeyClientPassword] = []byte("two")
 	require.NoError(t, cl.Update(ctx, secret))
 	_, err = reconciler.Reconcile(ctx, request("kafka-infra", "kafka-main"))
 	require.NoError(t, err)
@@ -319,6 +320,18 @@ func TestDurationSettingRejectsGarbage(t *testing.T) {
 	assert.Equal(t, 10*time.Minute, DurationSetting("nope", 10*time.Minute))
 	assert.Equal(t, 10*time.Minute, DurationSetting("0s", 10*time.Minute))
 	assert.Equal(t, 2*time.Minute, DurationSetting("2m", 10*time.Minute))
+}
+
+func kafkaBrokerSecretData(username, password string) map[string][]byte {
+	data := map[string][]byte{
+		secretKeyAdminUsername:  []byte(username),
+		secretKeyClientUsername: []byte(username),
+	}
+	if password != "" {
+		data[secretKeyAdminPassword] = []byte(password)
+		data[secretKeyClientPassword] = []byte(password)
+	}
+	return data
 }
 
 func plaintextKafka(name, namespace string) *maasv1.KafkaInstance {

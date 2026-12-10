@@ -66,7 +66,7 @@ func TestRabbitInstanceUpdateKeepsOwnership(t *testing.T) {
 		assert.NoError(t, err)
 		assert.Equal(t, model.InstanceOwnership{}, stored.InstanceOwnership)
 
-		ownership := model.InstanceOwnership{CRNamespace: "infra", CRName: "rabbit-main"}
+		ownership := model.InstanceOwnership{CRNamespace: "infra"}
 		assert.NoError(t, setOwnership(ctx, baseDao, &model.RabbitInstance{}, "owned", ownership))
 
 		_, err = rabbitDao.UpdateInstanceRegistration(ctx, &model.RabbitInstance{
@@ -91,7 +91,7 @@ func TestRabbitInstanceClearOperatorOwnershipAllowsRestUpdate(t *testing.T) {
 		})
 		assert.NoError(t, err)
 		assert.NoError(t, setOwnership(ctx, baseDao, &model.RabbitInstance{}, "owned", model.InstanceOwnership{
-			CRNamespace: "infra", CRName: "rabbit-main",
+			CRNamespace: "infra",
 		}))
 
 		assert.NoError(t, rabbitDao.ClearOperatorOwnership(ctx, "owned"))
@@ -116,7 +116,6 @@ func setOwnership(ctx context.Context, baseDao *dao.BaseDaoImpl, table any, id s
 	return baseDao.UsingDb(ctx, func(cnn *gorm.DB) error {
 		return cnn.Model(table).Where("id=?", id).Updates(map[string]any{
 			"cr_namespace": ownership.CRNamespace,
-			"cr_name":      ownership.CRName,
 		}).Error
 	})
 }

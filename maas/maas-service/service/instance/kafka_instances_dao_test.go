@@ -217,7 +217,7 @@ func TestKafkaInstanceUpdateKeepsOwnership(t *testing.T) {
 		assert.NoError(t, err)
 		assert.Equal(t, model.InstanceOwnership{}, stored.InstanceOwnership)
 
-		ownership := model.InstanceOwnership{CRNamespace: "infra", CRName: "kafka-main"}
+		ownership := model.InstanceOwnership{CRNamespace: "infra"}
 		assert.NoError(t, setOwnership(ctx, baseDao, &model.KafkaInstance{}, "owned", ownership))
 
 		_, err = kafkaDao.UpdateInstanceRegistration(ctx, &model.KafkaInstance{
@@ -247,7 +247,7 @@ func TestKafkaInstanceUpdateSetsOperatorOwnership(t *testing.T) {
 		})
 		assert.NoError(t, err)
 
-		ownership := model.InstanceOwnership{CRNamespace: "ext-kafka", CRName: "ext-kafka"}
+		ownership := model.InstanceOwnership{CRNamespace: "ext-kafka"}
 		_, err = kafkaDao.UpdateInstanceRegistration(ctx, &model.KafkaInstance{
 			Id:                "legacy",
 			Addresses:         map[model.KafkaProtocol][]string{"PLAINTEXT": {"kafka:9092"}},
@@ -275,7 +275,7 @@ func TestKafkaInstanceClearOperatorOwnershipAllowsRestUpdate(t *testing.T) {
 		})
 		assert.NoError(t, err)
 		assert.NoError(t, setOwnership(ctx, baseDao, &model.KafkaInstance{}, "owned", model.InstanceOwnership{
-			CRNamespace: "infra", CRName: "kafka-main",
+			CRNamespace: "infra",
 		}))
 
 		assert.NoError(t, kafkaDao.ClearOperatorOwnership(ctx, "owned"))

@@ -12,11 +12,15 @@ import (
 
 const (
 	// Secret data keys. The custom resource names the Secret; these keys are fixed.
-	secretKeyCA         = "ca.crt"
-	secretKeyUsername   = "username"
-	secretKeyPassword   = "password"
-	secretKeyClientKey  = "clientKey"
-	secretKeyClientCert = "clientCert"
+	secretKeyCA             = "ca.crt"
+	secretKeyUsername       = "username"
+	secretKeyPassword       = "password"
+	secretKeyAdminUsername  = "admin-username"
+	secretKeyAdminPassword  = "admin-password"
+	secretKeyClientUsername = "client-username"
+	secretKeyClientPassword = "client-password"
+	secretKeyClientKey      = "clientKey"
+	secretKeyClientCert     = "clientCert"
 )
 
 const refreshAnnotation = "maas.netcracker.com/refresh"

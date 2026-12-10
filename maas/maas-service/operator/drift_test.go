@@ -34,8 +34,7 @@ func TestKafkaRowDrift(t *testing.T) {
 		}},
 		{name: "default flag is ignored", change: func(row *model.KafkaInstance) { row.Default = true }},
 		{name: "row deleted", rows: func(model.KafkaInstance) []model.KafkaInstance { return nil }, want: []string{"row"}},
-		{name: "ownership cleared", change: func(row *model.KafkaInstance) { row.CRNamespace, row.CRName = "", "" }, want: []string{"row"}},
-		{name: "owned by another CR name", change: func(row *model.KafkaInstance) { row.CRName = "other" }, want: []string{"row"}},
+		{name: "ownership cleared", change: func(row *model.KafkaInstance) { row.CRNamespace = "" }, want: []string{"row"}},
 		{name: "different id", change: func(row *model.KafkaInstance) { row.Id = "rest-id" }, want: []string{"id"}},
 		{name: "protocol", change: func(row *model.KafkaInstance) { row.MaasProtocol = "SSL" }, want: []string{"maasProtocol"}},
 		{name: "addresses", change: func(row *model.KafkaInstance) {
@@ -71,7 +70,7 @@ func TestRabbitRowDrift(t *testing.T) {
 		AmqpUrl:           "amqp://rabbit:5672",
 		User:              "guest",
 		Password:          "plain:guest-secret",
-		InstanceOwnership: model.InstanceOwnership{CRNamespace: "rabbit-infra", CRName: "main"},
+		InstanceOwnership: model.InstanceOwnership{CRNamespace: "rabbit-infra"},
 	}
 
 	tests := []struct {

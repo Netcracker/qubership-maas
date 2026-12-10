@@ -27,7 +27,7 @@ func TestKafkaOperatorRowReadsBackUnchanged(t *testing.T) {
 				model.Admin:  {{AuthType: model.SCRAMAuth, Username: "admin", Password: "plain:admin-secret"}},
 				model.Client: {{AuthType: model.SCRAMAuth, Username: "app", Password: "plain:app-secret"}},
 			},
-			InstanceOwnership: model.InstanceOwnership{CRNamespace: "kafka-infra", CRName: "kafka-main"},
+			InstanceOwnership: model.InstanceOwnership{CRNamespace: "kafka-infra"},
 		}
 		_, err := kafkaDao.InsertInstanceRegistration(ctx, written)
 		require.NoError(t, err)
@@ -35,7 +35,7 @@ func TestKafkaOperatorRowReadsBackUnchanged(t *testing.T) {
 			Id:                "plain",
 			MaasProtocol:      "PLAINTEXT",
 			Addresses:         map[model.KafkaProtocol][]string{"PLAINTEXT": {"plain:9092"}},
-			InstanceOwnership: model.InstanceOwnership{CRNamespace: "plain-infra", CRName: "plain"},
+			InstanceOwnership: model.InstanceOwnership{CRNamespace: "plain-infra"},
 		})
 		require.NoError(t, err)
 
@@ -65,7 +65,7 @@ func TestRabbitOperatorRowReadsBackUnchanged(t *testing.T) {
 			AmqpUrl:           "amqp://rabbit:5672",
 			User:              "guest",
 			Password:          "plain:guest-secret",
-			InstanceOwnership: model.InstanceOwnership{CRNamespace: "rabbit-infra", CRName: "main"},
+			InstanceOwnership: model.InstanceOwnership{CRNamespace: "rabbit-infra"},
 		}
 		_, err := rabbitDao.InsertInstanceRegistration(ctx, written)
 		require.NoError(t, err)

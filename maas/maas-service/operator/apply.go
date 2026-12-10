@@ -72,7 +72,6 @@ func (r *KafkaReconciler) apply(ctx context.Context, cr *maasv1.KafkaInstance) (
 	instanceBinding := resolveKafkaInstance(
 		listedInstances(existingInstances),
 		cr.Namespace,
-		cr.Name,
 		kafkaHostKey(cr.Spec.Address.BootstrapServers),
 	)
 	if instanceBinding.failure != nil {
@@ -151,7 +150,6 @@ func (r *RabbitReconciler) apply(ctx context.Context, cr *maasv1.RabbitInstance)
 	instanceBinding := resolveRabbitInstance(
 		listedInstances(existingInstances),
 		cr.Namespace,
-		cr.Name,
 		rabbitURLKey(cr.Spec.AmqpURL),
 	)
 	if instanceBinding.failure != nil {

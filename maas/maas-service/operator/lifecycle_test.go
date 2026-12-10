@@ -28,7 +28,7 @@ func TestDeleteHandsKafkaRowBackWithoutUnregister(t *testing.T) {
 	cl := instanceClient(cr)
 	svc := mock_instance.NewMockKafkaInstanceService(gomock.NewController(t))
 	svc.EXPECT().GetKafkaInstances(gomock.Any()).Return(&[]model.KafkaInstance{{
-		Id: "kafka-infra", CRNamespace: "kafka-infra", CRName: "kafka-main",
+		Id: "kafka-infra", CRNamespace: "kafka-infra",
 	}}, nil)
 	svc.EXPECT().ClearOperatorOwnership(gomock.Any(), "kafka-infra").Return(nil)
 
@@ -54,7 +54,7 @@ func TestDeleteHandsRabbitRowBackWithoutUnregister(t *testing.T) {
 	cl := instanceClient(cr)
 	svc := mock_instance.NewMockRabbitInstanceService(gomock.NewController(t))
 	svc.EXPECT().GetRabbitInstances(gomock.Any()).Return(&[]model.RabbitInstance{{
-		Id: "rabbit-infra", CRNamespace: "rabbit-infra", CRName: "main",
+		Id: "rabbit-infra", CRNamespace: "rabbit-infra",
 	}}, nil)
 	svc.EXPECT().ClearOperatorOwnership(gomock.Any(), "rabbit-infra").Return(nil)
 
@@ -202,7 +202,7 @@ func TestSkippedApplyStillAppliesNewDefaultParam(t *testing.T) {
 func TestEventTypesFollowReasonChanges(t *testing.T) {
 	ctx := context.Background()
 	cr := saslKafka("kafka-main", "kafka-infra")
-	secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "creds", Namespace: "kafka-infra"}, Data: map[string][]byte{secretKeyUsername: []byte("app")}}
+	secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "creds", Namespace: "kafka-infra"}, Data: kafkaBrokerSecretData("app", "")}
 	cl := instanceClient(cr, secret)
 	svc := mock_instance.NewMockKafkaInstanceService(gomock.NewController(t))
 	rows := []model.KafkaInstance{}
@@ -218,7 +218,8 @@ func TestEventTypesFollowReasonChanges(t *testing.T) {
 	_, err := reconciler.Reconcile(ctx, request("kafka-infra", "kafka-main"))
 	require.Error(t, err)
 	require.NoError(t, cl.Get(ctx, types.NamespacedName{Namespace: "kafka-infra", Name: "creds"}, secret))
-	secret.Data[secretKeyPassword] = []byte("fixed")
+	secret.Data[secretKeyAdminPassword] = []byte("fixed")
+	secret.Data[secretKeyClientPassword] = []byte("fixed")
 	require.NoError(t, cl.Update(ctx, secret))
 	_, err = reconciler.Reconcile(ctx, request("kafka-infra", "kafka-main"))
 	require.NoError(t, err)
@@ -234,7 +235,7 @@ func TestEventTypesFollowReasonChanges(t *testing.T) {
 func TestSecretErrorEventEmittedOnce(t *testing.T) {
 	ctx := context.Background()
 	cr := saslKafka("kafka-main", "kafka-infra")
-	cl := instanceClient(cr, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "creds", Namespace: "kafka-infra"}, Data: map[string][]byte{secretKeyUsername: []byte("app")}})
+	cl := instanceClient(cr, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "creds", Namespace: "kafka-infra"}, Data: kafkaBrokerSecretData("app", "")})
 	events := &eventLog{}
 	reconciler := &KafkaReconciler{Client: cl, CloudNamespace: "maas", Kafka: mock_instance.NewMockKafkaInstanceService(gomock.NewController(t)), Recorder: events}
 
@@ -248,7 +249,7 @@ func TestSecretErrorEventEmittedOnce(t *testing.T) {
 func TestEventsDisabledRecordsNothing(t *testing.T) {
 	ctx := context.Background()
 	cr := saslKafka("kafka-main", "kafka-infra")
-	cl := instanceClient(cr, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "creds", Namespace: "kafka-infra"}, Data: map[string][]byte{secretKeyUsername: []byte("app")}})
+	cl := instanceClient(cr, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "creds", Namespace: "kafka-infra"}, Data: kafkaBrokerSecretData("app", "")})
 	_, err := (&KafkaReconciler{Client: cl, CloudNamespace: "maas", Kafka: mock_instance.NewMockKafkaInstanceService(gomock.NewController(t))}).
 		Reconcile(ctx, request("kafka-infra", "kafka-main"))
 	require.Error(t, err)
