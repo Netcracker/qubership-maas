@@ -21,6 +21,7 @@ type RabbitInstanceService interface {
 
 	SetDefault(ctx context.Context, instance *model.RabbitInstance) (*model.RabbitInstance, error)
 	GetDefault(ctx context.Context) (*model.RabbitInstance, error)
+	ClearOperatorOwnership(ctx context.Context, instanceId string) error
 
 	Unregister(ctx context.Context, instanceId string) (*model.RabbitInstance, error)
 
@@ -97,6 +98,18 @@ func (s *RabbitInstanceServiceImpl) SetDefault(ctx context.Context, instance *mo
 
 func (k *RabbitInstanceServiceImpl) GetDefault(ctx context.Context) (*model.RabbitInstance, error) {
 	return k.dao.GetDefaultInstance(ctx)
+}
+
+func (s *RabbitInstanceServiceImpl) ClearOperatorOwnership(ctx context.Context, instanceId string) error {
+	if err := s.dao.ClearOperatorOwnership(ctx, instanceId); err != nil {
+		return err
+	}
+	instance, err := s.dao.GetInstanceById(ctx, instanceId)
+	if err != nil || instance == nil {
+		return err
+	}
+	s.broadcaster.ExecuteListeners(ctx, instance)
+	return nil
 }
 
 func (s *RabbitInstanceServiceImpl) Unregister(ctx context.Context, instanceId string) (*model.RabbitInstance, error) {
