@@ -38,8 +38,10 @@ MaaS namespace                           │ metadata only
   mandatory post-install registration step. Current path is install-time
   envgen params `MAAS_KAFKA_INSTANCE_BODY` / `MAAS_RABBIT_INSTANCE_BODY`
   (and `_2` variants) written into secret `maas-instance-registrations`.
-  Manager REST register still exists. `KafkaInstance` / `RabbitInstance`
-  CRs are a future path — do not triage against them.
+  Manager REST register still exists. A `KafkaInstance` / `RabbitInstance`
+  is applied by the operator. To apply one immediately after a Secret
+  rotation, set annotation `maas.netcracker.com/refresh` to a new value.
+  See `docs/broker_instance_crs.md` and the section below.
 - Health is `GET /health` on port 8080. Missing `kafka` / `rabbit` keys
   means no instance is registered; MaaS itself can still be up.
 
@@ -70,6 +72,8 @@ over the flag in `MAAS_*_INSTANCE_BODY`.
 | Kafka list/create/update/delete times out | Kafka broker operations timeout |
 | Topics/vhosts deleted on the broker but still in MaaS | Recover Kafka topics and Rabbit vhosts |
 | Entity in MaaS registry, missing on Kafka or RabbitMQ | Entity exists in MaaS registry but missing in Kafka or RabbitMQ |
+| KafkaInstance or RabbitInstance did not pick up a Secret change; apply the CR now | Apply a KafkaInstance or RabbitInstance immediately |
+| KafkaInstance or RabbitInstance phase BackingOff or InvalidConfiguration | KafkaInstance or RabbitInstance phase |
 
 ### Other docs (not in the troubleshooting reference)
 

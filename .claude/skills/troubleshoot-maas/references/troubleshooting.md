@@ -22,6 +22,10 @@
       level)](#rabbit-vhost-recovery-namespace-level)
   - [Entity exists in MaaS registry but missing in Kafka or
     RabbitMQ](#entity-exists-in-maas-registry-but-missing-in-kafka-or-rabbitmq)
+  - [Apply a KafkaInstance or RabbitInstance
+    immediately](#apply-a-kafkainstance-or-rabbitinstance-immediately)
+  - [KafkaInstance or RabbitInstance
+    phase](#kafkainstance-or-rabbitinstance-phase)
 
 ## Why MaaS responds with Forbidden (403) error code with correct credentials
 
@@ -261,6 +265,52 @@ See [Discrepancy Report][docs-discrepancy]. Counts are also on metric
 `maas_discrepancy_lost_entities` and the Grafana discrepancy dashboard
 in [monitoring_guide.md][docs-monitoring].
 
+## Apply a KafkaInstance or RabbitInstance immediately
+
+The operator does not watch Secrets. After a Secret rotation, or when the
+custom resource spec did not change, the next read waits for the 10-minute
+resync unless you change annotation `maas.netcracker.com/refresh` on that
+`KafkaInstance` or `RabbitInstance`. The annotation is stored on the
+object. The operator does not parse the text. It must differ from the
+value already stored (also copied into `status.secretRevisions`). Setting
+the same text again does not force an apply. Use a new timestamp:
+
+```bash
+kubectl annotate kafkainstance <name> -n <namespace> \
+  maas.netcracker.com/refresh="$(date +%s)" --overwrite
+kubectl annotate rabbitinstance <name> -n <namespace> \
+  maas.netcracker.com/refresh="$(date +%s)" --overwrite
+```
+
+`status.alias` is the PostgreSQL instance id. `READY`, `DEFAULT`, `ALIAS`,
+and `PHASE` are described in
+[KafkaInstance and RabbitInstance CRs][docs-broker-crs].
+
+While the operator is enabled, manager REST cannot update a row whose
+`cr_namespace` is set. Change the custom resource, or use this annotation
+to re-read Secrets now.
+
+## KafkaInstance or RabbitInstance phase
+
+`kubectl get kafkainstances` / `kubectl get rabbitinstances`. `status.alias` is the PostgreSQL id
+applications must use. `spec.operatorNamespace` must equal this MaaS namespace; otherwise status
+stays empty.
+
+| Phase | Reason | What to do |
+| --- | --- | --- |
+| `Succeeded` | `InstanceRegistered` | Use `status.alias`. |
+| `BackingOff` | `SecretError` | Fix the Secret or the broker-namespace Role (`get` on `secrets` for the `maas-service` ServiceAccount). Retries up to 5 minutes. |
+| `BackingOff` | `HealthCheckFailed` | Broker check failed. The registration is kept. Retries up to 5 minutes. |
+| `InvalidConfiguration` | `DuplicateNamespace` | A second CR of this kind is in the same namespace. |
+| `InvalidConfiguration` | `DuplicateInstanceName` | That namespace id is already registered. |
+| `InvalidConfiguration` | `InvalidSpec` | These hosts or this AMQP URL belong to another CR. |
+
+`InvalidConfiguration` does not retry until the spec or
+`maas.netcracker.com/refresh` changes. `kubectl describe` shows a Warning for
+these reasons. Details:
+[KafkaInstance and RabbitInstance CRs][docs-broker-crs].
+
+[docs-broker-crs]: ../../../../docs/broker_instance_crs.md
 [docs-rest-api]: https://github.com/Netcracker/qubership-maas/blob/main/docs/rest_api.md
 [docs-security]: https://github.com/Netcracker/qubership-maas/blob/main/README.md#security-model
 [docs-architecture]: https://github.com/Netcracker/qubership-maas/blob/main/README.md#architecture

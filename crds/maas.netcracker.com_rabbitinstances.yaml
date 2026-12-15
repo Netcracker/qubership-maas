@@ -1,0 +1,209 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.23.0
+  name: rabbitinstances.maas.netcracker.com
+spec:
+  group: maas.netcracker.com
+  names:
+    categories:
+    - maas
+    kind: RabbitInstance
+    listKind: RabbitInstanceList
+    plural: rabbitinstances
+    shortNames:
+    - mrabi
+    singular: rabbitinstance
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .status.phase
+      name: Phase
+      type: string
+    - jsonPath: .status.conditions[?(@.type=='Ready')].status
+      name: Ready
+      type: string
+    - jsonPath: .status.conditions[?(@.type=='Default')].reason
+      name: DEFAULT
+      type: string
+    - jsonPath: .status.alias
+      name: ALIAS
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          RabbitInstance registers one RabbitMQ broker with MaaS.
+          A new instance gets a PostgreSQL id equal to metadata.namespace.
+          An existing unmanaged row is adopted by its URL set, and the kept id is status.alias.
+          metadata.name is the Kubernetes object name only and is not a join key.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: RabbitInstanceSpec is the desired RabbitMQ broker.
+            properties:
+              amqpURL:
+                description: AmqpURL is the AMQP URL returned to applications.
+                minLength: 1
+                type: string
+              apiURL:
+                description: ApiURL is the Rabbit management HTTP API. MaaS appends
+                  /api when it is missing.
+                minLength: 1
+                type: string
+              credentialsSecretRef:
+                description: CredentialsSecretRef names the Secret in this namespace.
+                  Data keys are username and password.
+                properties:
+                  name:
+                    description: Name is the Secret metadata.name in this namespace.
+                    minLength: 1
+                    type: string
+                required:
+                - name
+                type: object
+              operatorNamespace:
+                description: OperatorNamespace is the MaaS CLOUD_NAMESPACE that claims
+                  this instance. Immutable.
+                maxLength: 63
+                minLength: 1
+                pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                type: string
+                x-kubernetes-validations:
+                - message: operatorNamespace is immutable
+                  rule: self == oldSelf
+            required:
+            - amqpURL
+            - apiURL
+            - credentialsSecretRef
+            - operatorNamespace
+            type: object
+            x-kubernetes-validations:
+            - message: apiURL must use http:// or https://
+              rule: self.apiURL.startsWith('http://') || self.apiURL.startsWith('https://')
+            - message: amqpURL must use amqp:// or amqps://
+              rule: self.amqpURL.startsWith('amqp://') || self.amqpURL.startsWith('amqps://')
+          status:
+            description: |-
+              OperatorStatus is the status of a KafkaInstance or RabbitInstance.
+              phase is for kubectl. Automate on conditions.
+            properties:
+              alias:
+                description: |-
+                  Alias is the PostgreSQL instance id. It equals metadata.namespace after a new
+                  Register and keeps the REST id after adopt. Empty until the first bind.
+                type: string
+              conditions:
+                description: Conditions are Ready, Stalled, and Default.
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - type
+                x-kubernetes-list-type: map
+              lastRequestId:
+                description: LastRequestId is the X-Request-Id ProcessCR generated
+                  for the last apply.
+                type: string
+              observedGeneration:
+                description: ObservedGeneration is set on success or when Stalled
+                  is True.
+                format: int64
+                type: integer
+              phase:
+                description: Phase is Processing, Succeeded, BackingOff, or InvalidConfiguration.
+                enum:
+                - Processing
+                - Succeeded
+                - BackingOff
+                - InvalidConfiguration
+                type: string
+              secretRevisions:
+                additionalProperties:
+                  type: string
+                description: SecretRevisions maps Secret names to the resourceVersion
+                  read at the last apply.
+                type: object
+            type: object
+        required:
+        - spec
+        type: object
+    selectableFields:
+    - jsonPath: .spec.operatorNamespace
+    served: true
+    storage: true
+    subresources:
+      status: {}

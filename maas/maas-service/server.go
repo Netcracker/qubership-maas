@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"os"
-	"sync/atomic"
 	"time"
 
 	"path/filepath"
@@ -29,6 +28,7 @@ import (
 	"github.com/netcracker/qubership-maas/keymanagement"
 	"github.com/netcracker/qubership-maas/monitoring"
 	"github.com/netcracker/qubership-maas/monitoring/discrepancy"
+	"github.com/netcracker/qubership-maas/operator"
 	"github.com/netcracker/qubership-maas/postdeploy"
 	"github.com/netcracker/qubership-maas/router"
 	"github.com/netcracker/qubership-maas/service/auth"
@@ -56,8 +56,9 @@ var (
 	log               logging.Logger
 	requestIDKey      = struct{ name string }{name: "requestId"}
 	ctx, globalCancel = context.WithCancel(context.WithValue(context.Background(), requestIDKey, ""))
-	exitCode          = atomic.Int32{}
 )
+
+const operatorStopTimeout = 10 * time.Second
 
 func init() {
 	configloader.InitWithSourcesArray(configloader.BasePropertySources())
@@ -162,8 +163,12 @@ func main() {
 	)
 
 	controllers := router.ApiControllers{
-		AccountController:               controller.NewAccountController(authService),
-		InstanceController:              controller.NewInstanceController(kafkaInstanceService, rabbitInstanceService, authService),
+		AccountController: controller.NewAccountController(authService),
+		InstanceController: controller.NewInstanceController(kafkaInstanceService, rabbitInstanceService, authService, controller.OperatorSettings{
+			Enabled:               configloader.GetKoanf().Bool("operator.enabled"),
+			DefaultKafkaInstance:  configloader.GetKoanf().String("default.kafka.instance"),
+			DefaultRabbitInstance: configloader.GetKoanf().String("default.rabbit.instance"),
+		}),
 		VHostController:                 controller.NewVHostController(rabbitService, authService),
 		ConfiguratorController:          controller.NewConfiguratorController(configService, authService),
 		GeneralController:               controller.NewGeneralController(cleanupService, authService, auditService),
@@ -188,16 +193,22 @@ func main() {
 	healthAggregator := watchdog.NewHealthAggregator(pg.IsAvailable, instanceWatchdog.All)
 	app := router.CreateApi(ctx, controllers, healthAggregator, authService, m2mAuthMode)
 
+	operatorStopped := make(chan struct{})
+	shutdownDone := make(chan int, 1)
 	utils.RegisterShutdownHook(func(code int) {
-		// save exit code to be used in Exit() call
-		exitCode.Store(int32(code))
-
 		// start shutdown
 		if err := app.Shutdown(); err != nil {
 			log.ErrorC(ctx, "MaaS error during server shutdown: %v", err)
 		}
 		globalCancel()
+		// A reconcile still running would otherwise fail on a closed pool and mark its CR BackingOff.
+		select {
+		case <-operatorStopped:
+		case <-time.After(operatorStopTimeout):
+			log.WarnC(ctx, "MaaS operator did not stop within %s, closing the database anyway", operatorStopTimeout)
+		}
 		pg.Close()
+		shutdownDone <- code
 	})
 
 	if drMode.IsActive() {
@@ -211,14 +222,36 @@ func main() {
 		log.InfoC(ctx, "Skip postdeploy actions due to dr mode in on")
 	}
 
+	koanf := configloader.GetKoanf()
+	operatorEnabled := koanf.Bool("operator.enabled")
+	if operatorEnabled && !drMode.IsActive() {
+		log.InfoC(ctx, "MaaS operator is not started: DR standby must not write instance registrations")
+	}
+	operatorDone := operator.Start(ctx, operator.Config{
+		Enabled:                operatorEnabled && drMode.IsActive(),
+		CloudNamespace:         os.Getenv("CLOUD_NAMESPACE"),
+		Kafka:                  kafkaInstanceService,
+		Rabbit:                 rabbitInstanceService,
+		ResyncInterval:         operator.DurationSetting(koanf.String("maas.instance.resync.interval"), 10*time.Minute),
+		DefaultKafkaNamespace:  koanf.String("default.kafka.instance"),
+		DefaultRabbitNamespace: koanf.String("default.rabbit.instance"),
+		EventsEnabled:          koanf.Bool("k8s.events.enabled"),
+	})
+	go func() {
+		<-operatorDone
+		close(operatorStopped)
+	}()
+
 	serverBind := configloader.GetOrDefaultString("http.server.bind", ":8080")
 	log.InfoC(ctx, "Starting server on %v", serverBind)
 	if err := app.Listen(serverBind, fiber.ListenConfig{DisableStartupMessage: true}); err != nil {
 		log.PanicC(ctx, "%s", err.Error())
 	}
 
-	log.InfoC(ctx, "Server gracefully finished with exit code: %d", exitCode.Load())
-	os.Exit(int(exitCode.Load()))
+	// Closing the listener unblocks Listen before the shutdown hook finishes.
+	exitCode := <-shutdownDone
+	log.InfoC(ctx, "Server gracefully finished with exit code: %d", exitCode)
+	os.Exit(exitCode)
 }
 
 func startPProf() {

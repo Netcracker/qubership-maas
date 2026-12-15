@@ -24,9 +24,12 @@ MaaS should be installed in cloud in its own namespace. MaaS requires
 PostgresSQL database to persist its data. Kafka or Rabbit instance
 registration is optional for MaaS to start; when needed, pass
 install-time parameters `MAAS_KAFKA_INSTANCE_BODY` /
-`MAAS_RABBIT_INSTANCE_BODY` (envgen → ArgoCD) or use the manager REST
-API. `KafkaInstance` / `RabbitInstance` CRs are a future registration
-path.
+`MAAS_RABBIT_INSTANCE_BODY` (envgen → ArgoCD), use the manager REST
+API, or apply `KafkaInstance` / `RabbitInstance` custom resources.
+Install those CRDs from `crds/` and set the chart values as described in
+[docs/broker_instance_crs.md](docs/broker_instance_crs.md).
+Architecture is in
+[docs/operator_design.md](docs/operator_design.md).
 
 An application that plans to use MaaS must enable MaaS integration in
 CMDB for its namespace. Application microservices shouldn't interact

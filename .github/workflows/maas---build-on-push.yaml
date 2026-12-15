@@ -5,12 +5,14 @@ on:
   push:
     paths:
       - 'maas/**'
+      - 'crds/**'
       - 'maas-integration-tests/**'
       - '.github/workflows/maas---build-on-push.yaml'
   pull_request:
     types: [ opened, synchronize, reopened ]
     paths:
       - 'maas/**'
+      - 'crds/**'
       - 'maas-integration-tests/**'
       - '.github/workflows/maas---build-on-push.yaml'
 
@@ -22,6 +24,23 @@ jobs:
       go-module-dir: maas/maas-service
       skip-docker: true
     secrets: inherit # zizmor: ignore[secrets-inherit]
+
+  crd-manifests: # zizmor: ignore[excessive-permissions]
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: maas/maas-service
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: maas/maas-service/go.mod
+      - name: Regenerate CRDs
+        run: make manifests
+      - name: Fail when generated CRDs drift
+        run: git diff --exit-code -- ../../crds
 
   integration-tests: # zizmor: ignore[excessive-permissions]
     uses: netcracker/qubership-core-infra/.github/workflows/generic-maven-build.yaml@89d43e2e275f270836ffdcc8af3305d59868916c # v2.7.1
