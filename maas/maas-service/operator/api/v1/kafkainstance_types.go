@@ -27,11 +27,11 @@ type KafkaInstance struct {
 // Messages name a form that works. They contain no commas because kubebuilder markers split on commas.
 // +kubebuilder:validation:XValidation:rule="(self.address.protocol == 'SASL_PLAINTEXT' || self.address.protocol == 'SASL_SSL') == has(self.address.saslMechanism)",message="saslMechanism is required for SASL_PLAINTEXT and SASL_SSL and forbidden for PLAINTEXT and SSL"
 // +kubebuilder:validation:XValidation:rule="(self.address.protocol != 'SSL' && self.address.protocol != 'SASL_SSL') || has(self.address.caCertSecretRef)",message="SSL and SASL_SSL require address.caCertSecretRef (Secret data key ca.crt)"
-// +kubebuilder:validation:XValidation:rule="(!self.credentials.admin.clientCert && !self.credentials.client.clientCert) || self.address.protocol == 'SSL' || self.address.protocol == 'SASL_SSL'",message="clientCert is only valid when address.protocol is SSL or SASL_SSL"
-// +kubebuilder:validation:XValidation:rule="(has(self.address.saslMechanism) || self.credentials.admin.clientCert) == has(self.credentials.admin.credentialsSecretRef)",message="credentials.admin.credentialsSecretRef is required when saslMechanism or admin.clientCert is set and forbidden otherwise"
-// +kubebuilder:validation:XValidation:rule="(has(self.address.saslMechanism) || self.credentials.client.clientCert) == has(self.credentials.client.credentialsSecretRef)",message="credentials.client.credentialsSecretRef is required when saslMechanism or client.clientCert is set and forbidden otherwise"
-// +kubebuilder:validation:XValidation:rule="has(self.credentials.admin.credentialsSecretRef) == has(self.credentials.client.credentialsSecretRef)",message="credentials.admin and credentials.client must both set credentialsSecretRef or both omit it"
-// +kubebuilder:validation:XValidation:rule="!(self.address.protocol == 'SASL_SSL' && self.address.saslMechanism == 'PLAIN' && !self.credentials.client.clientCert)",message="client libraries cannot use SASL_SSL with PLAIN unless credentials.client.clientCert is true. Set clientCert true or set address.saslMechanism to SCRAM"
+// +kubebuilder:validation:XValidation:rule="(!has(self.credentials.admin.clientCertSecretRef) && !has(self.credentials.client.clientCertSecretRef)) || self.address.protocol == 'SSL' || self.address.protocol == 'SASL_SSL'",message="clientCertSecretRef is only valid when address.protocol is SSL or SASL_SSL"
+// +kubebuilder:validation:XValidation:rule="has(self.address.saslMechanism) == has(self.credentials.admin.credentialsSecretRef)",message="credentials.admin.credentialsSecretRef is required when saslMechanism is set and forbidden otherwise"
+// +kubebuilder:validation:XValidation:rule="has(self.address.saslMechanism) == has(self.credentials.client.credentialsSecretRef)",message="credentials.client.credentialsSecretRef is required when saslMechanism is set and forbidden otherwise"
+// +kubebuilder:validation:XValidation:rule="has(self.address.saslMechanism) || (has(self.credentials.admin.clientCertSecretRef) == has(self.credentials.client.clientCertSecretRef))",message="without saslMechanism credentials.admin and credentials.client must both set clientCertSecretRef or both omit it"
+// +kubebuilder:validation:XValidation:rule="!(self.address.protocol == 'SASL_SSL' && self.address.saslMechanism == 'PLAIN' && !has(self.credentials.client.clientCertSecretRef))",message="client libraries cannot use SASL_SSL with PLAIN unless credentials.client.clientCertSecretRef is set. Set clientCertSecretRef or set address.saslMechanism to SCRAM"
 type KafkaInstanceSpec struct {
 	// OperatorNamespace is the MaaS CLOUD_NAMESPACE that claims this instance. Immutable.
 	// +kubebuilder:validation:MinLength=1
@@ -70,15 +70,15 @@ type KafkaCredentials struct {
 
 // KafkaCredential is one Kafka credential. The MaaS auth type is derived, not stored.
 type KafkaCredential struct {
-	// ClientCert selects mTLS. Only valid with SSL or SASL_SSL.
-	// +kubebuilder:default=false
-	// +optional
-	ClientCert bool `json:"clientCert,omitempty"`
-	// CredentialsSecretRef is required when saslMechanism is set or clientCert is true.
-	// Secret data keys are admin-username and admin-password for admin, client-username and client-password for client,
-	// plus clientKey and clientCert when clientCert is true. Admin and client may name the same Secret.
+	// CredentialsSecretRef is required when saslMechanism is set and forbidden otherwise.
+	// Secret data keys are admin-username and admin-password for admin, client-username and client-password for client.
+	// Admin and client may name the same Secret.
 	// +optional
 	CredentialsSecretRef *SecretNameRef `json:"credentialsSecretRef,omitempty"`
+	// ClientCertSecretRef selects mTLS. Only valid with SSL or SASL_SSL.
+	// Secret data keys are tls.crt and tls.key, as in a kubernetes.io/tls Secret.
+	// +optional
+	ClientCertSecretRef *SecretNameRef `json:"clientCertSecretRef,omitempty"`
 }
 
 // KafkaInstanceList is a list of KafkaInstance.

@@ -143,33 +143,60 @@ spec:
 ## Authentication
 
 The custom resource does not set the MaaS auth type. The operator derives it from `spec.address.protocol`,
-`spec.address.saslMechanism`, and the credential `clientCert`. Admin and client share one address. MaaS stores the
-password as `plain:` plus the Secret value.
+`spec.address.saslMechanism`, and whether the credential sets `clientCertSecretRef`. Admin and client share one
+address. MaaS stores the password as `plain:` plus the Secret value.
 
 Secret data keys are fixed. The CR names the Secret:
 
 | Secret | Keys |
 | --- | --- |
 | `spec.address.caCertSecretRef` | `ca.crt` |
-| Kafka `credentials.admin.credentialsSecretRef` when SASL is set | `admin-username`, `admin-password` |
-| Kafka `credentials.client.credentialsSecretRef` when SASL is set | `client-username`, `client-password` |
-| Kafka `credentialsSecretRef` when `clientCert` is true | also `clientKey`, `clientCert` |
+| Kafka `credentials.admin.credentialsSecretRef` | `admin-username`, `admin-password` |
+| Kafka `credentials.client.credentialsSecretRef` | `client-username`, `client-password` |
+| Kafka `credentials.<role>.clientCertSecretRef` | `tls.crt`, `tls.key` (a `kubernetes.io/tls` Secret) |
 | Rabbit `spec.credentialsSecretRef` | `username`, `password` (`username` is the REST user) |
+
+Admin and client may name the same Secret. `clientCertSecretRef` may name the broker TLS Secret or a Secret written by
+cert-manager. A rotated certificate is picked up like any other Secret ([Apply immediately](#apply-immediately)).
+
+`ca.crt`, `tls.crt`, and `tls.key` may be PEM. The operator stores them as MaaS REST does: base64 without the
+`BEGIN` and `END` lines, which client libraries add themselves. A value without those lines is stored as is.
+`ca.crt` must hold one certificate. From `tls.crt` only the first certificate is used. `tls.key` must be unencrypted;
+its bytes are passed in the format the Secret holds, without conversion. Any other value is `SecretError`.
 
 `saslMechanism` is `PLAIN` or `SCRAM` (SCRAM-SHA-512). It is required for `SASL_PLAINTEXT` and `SASL_SSL`, and forbidden
 for `PLAINTEXT` and `SSL`. `caCertSecretRef` is required for `SSL` and `SASL_SSL`. `credentialsSecretRef` is required
-when `saslMechanism` is set or `clientCert` is true, and forbidden otherwise. `clientCert` is only valid with `SSL` or
-`SASL_SSL`.
+when `saslMechanism` is set, and forbidden otherwise. `clientCertSecretRef` is optional and only valid with `SSL` or
+`SASL_SSL`. With `SASL_SSL` each role sets it independently. With `SSL` the certificate is the only credential, and MaaS
+needs both roles or neither, so admin and client must both set it or both omit it.
 
-| `address.protocol` | `saslMechanism` | `clientCert` | MaaS auth type |
+| `address.protocol` | `saslMechanism` | `clientCertSecretRef` | MaaS auth type |
 | --- | --- | --- | --- |
 | `PLAINTEXT` | — | — | no credential |
 | `SASL_PLAINTEXT` | `PLAIN` / `SCRAM` | — | `plain` / `SCRAM` |
-| `SSL` | — | `false` / `true` | no credential / `sslCert` |
-| `SASL_SSL` | `PLAIN` | `false` / `true` | `plain` / `sslCert+plain` |
-| `SASL_SSL` | `SCRAM` | `false` / `true` | `SCRAM` / `sslCert+SCRAM` |
+| `SSL` | — | omitted on both / set on both | no credential / `sslCert` |
+| `SASL_SSL` | `PLAIN` | omitted / set | `plain` / `sslCert+plain` |
+| `SASL_SSL` | `SCRAM` | omitted / set | `SCRAM` / `sslCert+SCRAM` |
 
-CEL rejects `SASL_SSL` + `PLAIN` without `clientCert`. Use `clientCert: true` (`sslCert+plain`) or `saslMechanism: SCRAM`.
+CEL rejects `SASL_SSL` + `PLAIN` without `credentials.client.clientCertSecretRef`. Set it (`sslCert+plain`) or use
+`saslMechanism: SCRAM`.
+
+Admin with a client certificate and client without one, over `SASL_SSL`:
+
+```yaml
+  credentials:
+    admin:
+      credentialsSecretRef:
+        name: kafka-maas-secret
+      clientCertSecretRef:
+        name: kafka-tls-secret
+    client:
+      credentialsSecretRef:
+        name: kafka-maas-secret
+```
+
+A broker that does not require client certificates ignores the admin certificate.
+
 `SASL_PLAINTEXT` + `PLAIN` is accepted; existing client libraries cannot connect to it until they are updated. The
 nine-row matrix and the library priority list are in
 [operator_design.md](operator_design.md#client-library-compatibility).

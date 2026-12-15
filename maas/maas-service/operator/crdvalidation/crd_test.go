@@ -104,7 +104,68 @@ func TestCRDValidation(t *testing.T) {
 			},
 			Credentials: bothSecrets(),
 		}))
-		requireInvalid(t, err, "clientCert")
+		requireInvalid(t, err, "clientCertSecretRef")
+	})
+
+	t.Run("sasl ssl with admin client certificate only", func(t *testing.T) {
+		credentials := bothSecrets()
+		credentials.Admin.ClientCertSecretRef = &maasv1.SecretNameRef{Name: "kafka-tls"}
+		err := k8sClient.Create(ctx, kafkaNamed("sasl-ssl-admin-cert", ns.Name, maasv1.KafkaInstanceSpec{
+			OperatorNamespace: "maas-core",
+			Address: maasv1.KafkaAddress{
+				Protocol:         "SASL_SSL",
+				SaslMechanism:    "SCRAM",
+				BootstrapServers: []string{"kafka:9093"},
+				CaCertSecretRef:  &maasv1.SecretNameRef{Name: "kafka-tls"},
+			},
+			Credentials: credentials,
+		}))
+		require.NoError(t, err)
+	})
+
+	t.Run("ssl with client certificates", func(t *testing.T) {
+		cert := &maasv1.SecretNameRef{Name: "kafka-tls"}
+		err := k8sClient.Create(ctx, kafkaNamed("ssl-certs", ns.Name, maasv1.KafkaInstanceSpec{
+			OperatorNamespace: "maas-core",
+			Address: maasv1.KafkaAddress{
+				Protocol:         "SSL",
+				BootstrapServers: []string{"kafka:9093"},
+				CaCertSecretRef:  cert,
+			},
+			Credentials: maasv1.KafkaCredentials{
+				Admin:  maasv1.KafkaCredential{ClientCertSecretRef: cert},
+				Client: maasv1.KafkaCredential{ClientCertSecretRef: cert},
+			},
+		}))
+		require.NoError(t, err)
+	})
+
+	t.Run("reject ssl with admin client certificate only", func(t *testing.T) {
+		err := k8sClient.Create(ctx, kafkaNamed("ssl-admin-cert", ns.Name, maasv1.KafkaInstanceSpec{
+			OperatorNamespace: "maas-core",
+			Address: maasv1.KafkaAddress{
+				Protocol:         "SSL",
+				BootstrapServers: []string{"kafka:9093"},
+				CaCertSecretRef:  &maasv1.SecretNameRef{Name: "kafka-tls"},
+			},
+			Credentials: maasv1.KafkaCredentials{
+				Admin: maasv1.KafkaCredential{ClientCertSecretRef: &maasv1.SecretNameRef{Name: "kafka-tls"}},
+			},
+		}))
+		requireInvalid(t, err, "both set clientCertSecretRef")
+	})
+
+	t.Run("reject client certificate without tls", func(t *testing.T) {
+		cert := &maasv1.SecretNameRef{Name: "kafka-tls"}
+		err := k8sClient.Create(ctx, kafkaNamed("plain-cert", ns.Name, maasv1.KafkaInstanceSpec{
+			OperatorNamespace: "maas-core",
+			Address:           maasv1.KafkaAddress{Protocol: "PLAINTEXT", BootstrapServers: []string{"kafka:9092"}},
+			Credentials: maasv1.KafkaCredentials{
+				Admin:  maasv1.KafkaCredential{ClientCertSecretRef: cert},
+				Client: maasv1.KafkaCredential{ClientCertSecretRef: cert},
+			},
+		}))
+		requireInvalid(t, err, "only valid when address.protocol is SSL or SASL_SSL")
 	})
 
 	t.Run("reject sasl mechanism on plaintext", func(t *testing.T) {
@@ -140,7 +201,7 @@ func TestCRDValidation(t *testing.T) {
 				Admin: maasv1.KafkaCredential{CredentialsSecretRef: &maasv1.SecretNameRef{Name: "admin"}},
 			},
 		}))
-		requireInvalid(t, err, "both")
+		requireInvalid(t, err, "credentials.client.credentialsSecretRef is required")
 	})
 
 	t.Run("operatorNamespace is immutable", func(t *testing.T) {

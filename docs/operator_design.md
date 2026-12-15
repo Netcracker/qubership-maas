@@ -65,7 +65,7 @@ Agreements that drive implementation; detail lives in the linked sections below.
 1. **Address and Secrets.** One Kafka `spec.address` per CR (protocol and SASL on that address, not on credentials).
    Secrets are referenced by **name only** in the CR namespace; data keys are fixed by contract (Kafka `admin-username`,
    `admin-password`, `client-username`, `client-password`; Rabbit `username`, `password`; `ca.crt`, and
-   `clientKey` / `clientCert` for mTLS). See [CRD sketch](#crd-sketch) and [Secrets](#secrets).
+   `tls.crt` / `tls.key` in a separate `clientCertSecretRef` Secret for mTLS). See [CRD sketch](#crd-sketch) and [Secrets](#secrets).
 2. **Delete vs REST.** Deleting the instance CR clears operator ownership on the PostgreSQL row and **unblocks** manager
    REST for that id; it does not Unregister. For development and testing, manager REST may still **Unregister** and
    remove the row (subject to topic/vhost FK checks). See [Delete](#delete) and [Delete with existing topics or
@@ -477,18 +477,18 @@ status:
 | `spec.address.caCertSecretRef` | For TLS | `{name}` same NS. Secret.data key is always `ca.crt`. Required when `protocol` is `SSL` / `SASL_SSL` (CEL). |
 | `spec.credentials.admin` | Yes | One credential. MaaS connects to `address` with it. |
 | `spec.credentials.client` | Yes | One credential, returned to applications. Only combinations the client libraries support (CEL): see [Client library compatibility](#client-library-compatibility). |
-| credential `clientCert` | No | `true`: mTLS. Only with `SSL` / `SASL_SSL` (CEL). Default `false`. |
-| credential `credentialsSecretRef` | When there is something to read | `{name}` same NS. Required when `saslMechanism` is set or `clientCert` is true, forbidden otherwise (CEL). Secret.data keys are fixed: `admin-username` + `admin-password` (admin) or `client-username` + `client-password` (client) when SASL; also `clientKey` + `clientCert` when `clientCert` is true. Admin and client may name the same Secret. |
+| credential `credentialsSecretRef` | With SASL | `{name}` same NS. Required when `saslMechanism` is set, forbidden otherwise (CEL). Secret.data keys are fixed: `admin-username` + `admin-password` (admin) or `client-username` + `client-password` (client). Admin and client may name the same Secret. |
+| credential `clientCertSecretRef` | No | `{name}` same NS. mTLS. Only with `SSL` / `SASL_SSL` (CEL). Secret.data keys are `tls.crt` + `tls.key` (a `kubernetes.io/tls` Secret, for example the broker TLS Secret or one written by cert-manager). With `SASL_SSL` each role sets it independently. With `SSL` admin and client both set it or both omit it (CEL), because MaaS needs credentials for both roles or neither. |
 
 The MaaS auth `type` is derived, not written:
 
-| `address.protocol` | `saslMechanism` | `clientCert` | MaaS auth type |
+| `address.protocol` | `saslMechanism` | `clientCertSecretRef` | MaaS auth type |
 | ------- | ------- | ------- | ------- |
 | `PLAINTEXT` | — | — | no credential |
 | `SASL_PLAINTEXT` | `PLAIN` / `SCRAM` | — | `plain` / `SCRAM` |
-| `SSL` | — | `false` / `true` | no credential / `sslCert` |
-| `SASL_SSL` | `PLAIN` | `false` / `true` | `plain` / `sslCert+plain` |
-| `SASL_SSL` | `SCRAM` | `false` / `true` | `SCRAM` / `sslCert+SCRAM` |
+| `SSL` | — | omitted on both / set on both | no credential / `sslCert` |
+| `SASL_SSL` | `PLAIN` | omitted / set | `plain` / `sslCert+plain` |
+| `SASL_SSL` | `SCRAM` | omitted / set | `SCRAM` / `sslCert+SCRAM` |
 
 MaaS connects with sarama, which handles every row, so `admin` takes any of them.
 
@@ -535,34 +535,35 @@ one-key map; a REST-registered row keeps whatever map it already has.
 
 **Client libraries.** Existing client libraries are compatible: a CR-managed response is the same shape they already
 read. They should still be adapted to the new Kafka credential design: choose the TLS setting and SASL mechanism from
-the listener protocol and the credential (as `address.protocol`, `saslMechanism` and `clientCert` describe it in the
+the listener protocol and the credential (as `address.protocol`, `saslMechanism` and `clientCertSecretRef` describe it in the
 CR), not from a fixed list of address key and credential type pairs. Until then, CEL still rejects row 6. Row 2
 (`SASL_PLAINTEXT` + `PLAIN`) is allowed on the CR so a later library fix can use it.
 
 How each `client` credential reaches the libraries. `admin` may use any row:
 
-| # | `address.protocol` | `saslMechanism` | `clientCert` | `caCertSecretRef` | Secret keys | `type` in response | Old library connects with | Old libraries OK |
+| # | `address.protocol` | `saslMechanism` | `clientCertSecretRef` | `caCertSecretRef` | Secret keys | `type` in response | Old library connects with | Old libraries OK |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | `PLAINTEXT` | — | — | — | — | no credential | no auth, no TLS | yes |
 | 2 | `SASL_PLAINTEXT` | `PLAIN` | — | — | username, password | `plain` | nothing fits | CR allowed; old libraries cannot connect until updated |
 | 3 | `SASL_PLAINTEXT` | `SCRAM` | — | — | username, password | `SCRAM` | SCRAM, no TLS | yes |
-| 4 | `SSL` | — | `false` | required | — | no credential | TLS | yes |
-| 5 | `SSL` | — | `true` | required | clientKey, clientCert | `sslCert` | TLS + client cert | yes |
-| 6 | `SASL_SSL` | `PLAIN` | `false` | required | username, password | `plain` | nothing fits | **no, CEL rejects** |
-| 7 | `SASL_SSL` | `PLAIN` | `true` | required | all four | `sslCert+plain` | TLS + cert + PLAIN | yes |
-| 8 | `SASL_SSL` | `SCRAM` | `false` | required | username, password | `SCRAM` | TLS + SCRAM | yes |
-| 9 | `SASL_SSL` | `SCRAM` | `true` | required | all four | `sslCert+SCRAM` | TLS + cert + SCRAM | yes |
+| 4 | `SSL` | — | omitted | required | — | no credential | TLS | yes |
+| 5 | `SSL` | — | set | required | tls.crt, tls.key | `sslCert` | TLS + client cert | yes |
+| 6 | `SASL_SSL` | `PLAIN` | omitted | required | username, password | `plain` | nothing fits | **no, CEL rejects** |
+| 7 | `SASL_SSL` | `PLAIN` | set | required | all four | `sslCert+plain` | TLS + cert + PLAIN | yes |
+| 8 | `SASL_SSL` | `SCRAM` | omitted | required | username, password | `SCRAM` | TLS + SCRAM | yes |
+| 9 | `SASL_SSL` | `SCRAM` | set | required | all four | `sslCert+SCRAM` | TLS + cert + SCRAM | yes |
 
 CEL on `client` rejects what no library can use, and names a form that works, except row 2 which is left open:
 
-- `SASL_SSL` + `PLAIN` without `clientCert` (row 6): add `clientCert` (row 7) or use `SCRAM` (row 8).
+- `SASL_SSL` + `PLAIN` without `clientCertSecretRef` (row 6): add `clientCertSecretRef` (row 7) or use `SCRAM` (row 8).
 - `SSL` / `SASL_SSL` without `caCertSecretRef`.
 - `SASL_PLAINTEXT` + `PLAIN` (row 2) is accepted; old libraries still cannot connect until they are updated.
 
 CR examples for each row. Only the fields that differ are shown; every CR also has `operatorNamespace` and `admin`.
 Secret data keys are fixed by contract (`client-username`, `client-password` for the client and `admin-username`,
-`admin-password` for the admin, `clientKey`, `clientCert`, CA `ca.crt`). In the table, username and password mean the
-`client-*` keys.
+`admin-password` for the admin, `tls.crt`, `tls.key` in the `clientCertSecretRef` Secret, CA `ca.crt`). In the table,
+username and password mean the `client-*` keys. With `SSL` (rows 4 and 5) `admin` sets `clientCertSecretRef` exactly
+when `client` does.
 
 1. No auth, no TLS:
 
@@ -618,8 +619,7 @@ Secret data keys are fixed by contract (`client-username`, `client-password` for
      caCertSecretRef: {name: kafka-ca}
    credentials:
      client:
-       clientCert: true
-       credentialsSecretRef: {name: kafka-client-tls}
+       clientCertSecretRef: {name: kafka-client-tls}
    ```
 
 6. TLS + SASL PLAIN without a client certificate (rejected):
@@ -627,7 +627,7 @@ Secret data keys are fixed by contract (`client-username`, `client-password` for
    ```yaml
    address:
      protocol: SASL_SSL
-     saslMechanism: PLAIN        # rejected: use clientCert: true (row 7) or SCRAM (row 8)
+     saslMechanism: PLAIN        # rejected: add clientCertSecretRef (row 7) or use SCRAM (row 8)
      bootstrapServers: ["kafka:9093"]
      caCertSecretRef: {name: kafka-ca}
    credentials:
@@ -645,8 +645,8 @@ Secret data keys are fixed by contract (`client-username`, `client-password` for
      caCertSecretRef: {name: kafka-ca}
    credentials:
      client:
-       clientCert: true
        credentialsSecretRef: {name: kafka-client}
+       clientCertSecretRef: {name: kafka-client-tls}
    ```
 
 8. TLS + SCRAM:
@@ -680,8 +680,8 @@ Secret data keys are fixed by contract (`client-username`, `client-password` for
      caCertSecretRef: {name: kafka-ca}
    credentials:
      client:
-       clientCert: true
        credentialsSecretRef: {name: kafka-client}
+       clientCertSecretRef: {name: kafka-client-tls}
    ```
 
 A CR-managed topic response holds that one listener. Applications pick by the priority above. REST-registered rows may
@@ -807,7 +807,7 @@ metadata:
   name: kafka-client
   namespace: kafka-infra
 type: Opaque
-stringData:                       # credentials.client. With clientCert: also clientKey and clientCert
+stringData:                       # credentials.client. A client certificate goes in a separate kubernetes.io/tls Secret
   client-username: app-client
   client-password: "..."
 ---
@@ -910,11 +910,15 @@ Add a **new operator layer** (not a new DB table):
   id](#name-and-id-in-the-database), `Addresses` (one-key map from `spec.address`), `Default: false`, `MaasProtocol`,
   `CACert`, `Credentials` / `ApiUrl`, `AmqpUrl`, `User`, `Password`). Instance mapper never sets `Default: true`.
 - Kafka: `MaasProtocol` = `address.protocol`. `Credentials["admin"]` and `Credentials["client"]` are lists with the one
-  entry each, its auth type derived from `address.protocol` + `saslMechanism` + `clientCert` ([Resource
-  Fields](#resource-fields)). Neither needs a Secret (for example `PLAINTEXT` and `SSL` without `clientCert`) →
-  `Credentials` nil. MaaS accepts both roles or neither, so CEL requires `admin` and `client` to both need a Secret or
-  both not. Secret.data keys are fixed (`admin-username` / `admin-password` for admin, `client-username` /
-  `client-password` for client, `clientKey`, `clientCert`, CA `ca.crt`). Secrets hold
+  entry each, its auth type derived from `address.protocol` + `saslMechanism` + `clientCertSecretRef` ([Resource
+  Fields](#resource-fields)). Neither has a credential (for example `PLAINTEXT`, or `SSL` without
+  `clientCertSecretRef`) → `Credentials` nil. MaaS accepts both roles or neither, so CEL requires SASL Secrets on both
+  roles and, without SASL, `clientCertSecretRef` on both or neither. Secret.data keys are fixed (`admin-username` /
+  `admin-password` for admin, `client-username` / `client-password` for client, `tls.crt` / `tls.key` in the
+  `clientCertSecretRef` Secret, CA `ca.crt`). PEM values are stored in the REST form, base64 DER without the `BEGIN`
+  and `END` lines, because client libraries add those lines themselves. `ca.crt` holds one certificate, the first
+  `tls.crt` certificate is kept, and `tls.key` is unencrypted and passed in its own format, without conversion.
+  Anything else is `SecretError`. Secrets hold
   the raw password; the mapper sends `plain:<password>`, the only password format MaaS accepts. Rabbit Secret
   `username` is copied into the REST `User` field.
 - Apply still calls `KafkaInstanceService` / `RabbitInstanceService` with that model. No SecretRef in the service.

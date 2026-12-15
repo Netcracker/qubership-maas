@@ -2,6 +2,8 @@ package operator
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/pem"
 	"fmt"
 	"strings"
 
@@ -19,8 +21,8 @@ const (
 	secretKeyAdminPassword  = "admin-password"
 	secretKeyClientUsername = "client-username"
 	secretKeyClientPassword = "client-password"
-	secretKeyClientKey      = "clientKey"
-	secretKeyClientCert     = "clientCert"
+	secretKeyTLSCert        = "tls.crt"
+	secretKeyTLSKey         = "tls.key"
 )
 
 const refreshAnnotation = "maas.netcracker.com/refresh"
@@ -79,6 +81,43 @@ func readSecret(ctx context.Context, reader client.Reader, namespace, name strin
 		values[key] = string(raw)
 	}
 	return secretData{resourceVersion: obj.ResourceVersion, values: values}, nil
+}
+
+// pemBody converts a PEM value to the REST form: base64 DER without BEGIN and END lines.
+// Client libraries add those lines themselves. A value without PEM lines is already in the REST form.
+// For tls.crt only the first certificate is kept; ca.crt must hold one certificate.
+// The key bytes are passed as they are, in whatever format the Secret holds; only encrypted keys are rejected.
+func pemBody(secretName, key, value string) (string, error) {
+	block, rest := pem.Decode([]byte(value))
+	if block == nil {
+		if strings.Contains(value, "-----BEGIN") {
+			return "", &secretError{message: fmt.Sprintf("Secret %q key %q is not valid PEM", secretName, key)}
+		}
+		return strings.TrimSpace(value), nil
+	}
+	if key == secretKeyTLSKey {
+		isKey := block.Type == "PRIVATE KEY" || strings.HasSuffix(block.Type, " PRIVATE KEY")
+		if !isKey || block.Type == "ENCRYPTED PRIVATE KEY" || len(block.Headers) > 0 {
+			return "", &secretError{message: fmt.Sprintf("Secret %q key %q must be an unencrypted PEM private key", secretName, key)}
+		}
+	} else if block.Type != "CERTIFICATE" {
+		return "", &secretError{message: fmt.Sprintf("Secret %q key %q must be a PEM CERTIFICATE", secretName, key)}
+	}
+	if key == secretKeyCA {
+		if next, _ := pem.Decode(rest); next != nil {
+			return "", &secretError{message: fmt.Sprintf("Secret %q key %q must hold one certificate", secretName, key)}
+		}
+	}
+	return base64.StdEncoding.EncodeToString(block.Bytes), nil
+}
+
+// secretPEMValue is secretValue followed by pemBody.
+func secretPEMValue(loadedSecretsMap map[string]secretData, secretName, key string) (string, error) {
+	value, err := secretValue(loadedSecretsMap, secretName, key)
+	if err != nil {
+		return "", err
+	}
+	return pemBody(secretName, key, value)
 }
 
 func secretValue(loadedSecretsMap map[string]secretData, secretName, key string) (string, error) {

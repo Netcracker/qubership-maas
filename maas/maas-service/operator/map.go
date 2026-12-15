@@ -24,7 +24,7 @@ func mapKafkaCrToInstanceRegistration(cr *maasv1.KafkaInstance, loadedSecretsMap
 		},
 	}
 	if ref := cr.Spec.Address.CaCertSecretRef; ref != nil {
-		cert, err := secretValue(loadedSecretsMap, ref.Name, secretKeyCA)
+		cert, err := secretPEMValue(loadedSecretsMap, ref.Name, secretKeyCA)
 		if err != nil {
 			return nil, err
 		}
@@ -51,16 +51,17 @@ func mapKafkaCrToInstanceRegistration(cr *maasv1.KafkaInstance, loadedSecretsMap
 }
 
 func mapKafkaCredential(address maasv1.KafkaAddress, kafkaCredential maasv1.KafkaCredential, loadedSecretsMap map[string]secretData, usernameKey, passwordKey string) (*model.KafkaCredentials, error) {
-	authType, credentialNeeded := kafkaAuthType(address.Protocol, address.SaslMechanism, kafkaCredential.ClientCert)
+	certRef := kafkaCredential.ClientCertSecretRef
+	authType, credentialNeeded := kafkaAuthType(address.Protocol, address.SaslMechanism, certRef != nil)
 	if !credentialNeeded {
 		return nil, nil
 	}
-	if kafkaCredential.CredentialsSecretRef == nil {
-		return nil, &secretError{message: "credentials Secret is required"}
-	}
-	secretName := kafkaCredential.CredentialsSecretRef.Name
 	mappedCredential := &model.KafkaCredentials{AuthType: authType}
 	if address.SaslMechanism != "" {
+		if kafkaCredential.CredentialsSecretRef == nil {
+			return nil, &secretError{message: "credentials Secret is required"}
+		}
+		secretName := kafkaCredential.CredentialsSecretRef.Name
 		username, err := secretValue(loadedSecretsMap, secretName, usernameKey)
 		if err != nil {
 			return nil, err
@@ -72,12 +73,12 @@ func mapKafkaCredential(address maasv1.KafkaAddress, kafkaCredential maasv1.Kafk
 		mappedCredential.Username = username
 		mappedCredential.Password = "plain:" + password
 	}
-	if kafkaCredential.ClientCert {
-		clientKey, err := secretValue(loadedSecretsMap, secretName, secretKeyClientKey)
+	if certRef != nil {
+		clientKey, err := secretPEMValue(loadedSecretsMap, certRef.Name, secretKeyTLSKey)
 		if err != nil {
 			return nil, err
 		}
-		clientCertificate, err := secretValue(loadedSecretsMap, secretName, secretKeyClientCert)
+		clientCertificate, err := secretPEMValue(loadedSecretsMap, certRef.Name, secretKeyTLSCert)
 		if err != nil {
 			return nil, err
 		}
@@ -147,11 +148,13 @@ func kafkaSecretNames(spec maasv1.KafkaInstanceSpec) []string {
 	if spec.Address.CaCertSecretRef != nil {
 		names = append(names, spec.Address.CaCertSecretRef.Name)
 	}
-	if spec.Credentials.Admin.CredentialsSecretRef != nil {
-		names = append(names, spec.Credentials.Admin.CredentialsSecretRef.Name)
-	}
-	if spec.Credentials.Client.CredentialsSecretRef != nil {
-		names = append(names, spec.Credentials.Client.CredentialsSecretRef.Name)
+	for _, credential := range []maasv1.KafkaCredential{spec.Credentials.Admin, spec.Credentials.Client} {
+		if credential.CredentialsSecretRef != nil {
+			names = append(names, credential.CredentialsSecretRef.Name)
+		}
+		if credential.ClientCertSecretRef != nil {
+			names = append(names, credential.ClientCertSecretRef.Name)
+		}
 	}
 	return names
 }

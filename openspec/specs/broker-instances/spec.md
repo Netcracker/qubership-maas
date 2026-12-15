@@ -40,8 +40,22 @@ names `mkafi` / `mrabi`). Credentials SHALL be read from Secrets in the same nam
 The operator SHALL map CR + Secrets into existing `model.KafkaInstance` / `RabbitInstance`. Those models and manager
 REST SHALL keep resolved credentials, not SecretRef or `operatorNamespace`. Secret refs SHALL be `{name}` only.
 Secret.data keys SHALL be fixed: Kafka SASL admin `admin-username` / `admin-password` and client `client-username` /
-`client-password` (admin and client MAY name the same Secret), mTLS also `clientKey` / `clientCert`, CA `ca.crt`,
-Rabbit `username` / `password`.
+`client-password` (admin and client MAY name the same Secret), mTLS `tls.crt` / `tls.key` in the Secret named by
+`clientCertSecretRef`, CA `ca.crt`, Rabbit `username` / `password`.
+
+#### Scenario: PEM values stored in the REST form
+
+- GIVEN `ca.crt`, `tls.crt` and an unencrypted `tls.key` as PEM
+- WHEN ProcessCR maps the CR
+- THEN `caCert`, `clientCert` and `clientKey` SHALL be base64 DER without `BEGIN` / `END` lines
+- AND only the first `tls.crt` certificate SHALL be kept
+- AND the `tls.key` bytes SHALL NOT be converted to another key format
+
+#### Scenario: Unsupported certificate or key format
+
+- GIVEN `ca.crt` with more than one certificate, or an encrypted `tls.key`
+- WHEN ProcessCR maps the CR
+- THEN status SHALL be `Ready=False` reason `SecretError`, naming the Secret and the key and not the value
 
 #### Scenario: Mapper does not set Default
 
@@ -60,9 +74,17 @@ Rabbit `username` / `password`.
 ### Requirement: Kafka credentials
 
 `KafkaInstance` SHALL have one `spec.address` shared by one `credentials.admin` and one `credentials.client`. Protocol
-and `saslMechanism` SHALL live on `address`. Each credential SHALL be `{clientCert, credentialsSecretRef}`. The MaaS
-auth type SHALL be derived from `address.protocol`, `saslMechanism` and `clientCert`. MaaS SHALL connect to
-`address.protocol`.
+and `saslMechanism` SHALL live on `address`. Each credential SHALL be `{credentialsSecretRef, clientCertSecretRef}`,
+both optional. The MaaS auth type SHALL be derived from `address.protocol`, `saslMechanism` and whether
+`clientCertSecretRef` is set. MaaS SHALL connect to `address.protocol`.
+
+#### Scenario: Admin certificate only over SASL_SSL
+
+- GIVEN `address.protocol` `SASL_SSL`, `saslMechanism` `SCRAM`, admin with `credentialsSecretRef` and
+  `clientCertSecretRef`, and client with only `credentialsSecretRef`
+- WHEN ProcessCR maps it
+- THEN `Credentials["admin"]` SHALL be `sslCert+SCRAM` with `tls.key` / `tls.crt` from the certificate Secret
+- AND `Credentials["client"]` SHALL be `SCRAM`
 
 #### Scenario: Admin and client map to the existing model
 
@@ -82,9 +104,9 @@ auth type SHALL be derived from `address.protocol`, `saslMechanism` and `clientC
 
 #### Scenario: Credential that contradicts its address
 
-- GIVEN `saslMechanism` on `PLAINTEXT` / `SSL` or missing on `SASL_*`, `clientCert` without TLS, `credentialsSecretRef`
-  missing when the protocol needs a Secret, a Secret without the contract keys, or only one of admin and client
-  needing a Secret
+- GIVEN `saslMechanism` on `PLAINTEXT` / `SSL` or missing on `SASL_*`, `clientCertSecretRef` without TLS,
+  `credentialsSecretRef` missing with SASL or set without it, or `SSL` with `clientCertSecretRef` on only one of
+  admin and client
 - WHEN the CR is applied
 - THEN the API server SHALL reject it
 
@@ -92,7 +114,7 @@ auth type SHALL be derived from `address.protocol`, `saslMechanism` and `clientC
 
 Topic responses SHALL be built as before the operator, for CR-managed and REST-registered instances alike: the stored
 `addresses` map, the client credential under its MaaS auth type, and `caCert`, with nothing added or removed. The CRD
-SHALL reject `SASL_SSL` + `PLAIN` without `clientCert`, and TLS without `caCertSecretRef`, with a message naming a form
+SHALL reject `SASL_SSL` + `PLAIN` without `credentials.client.clientCertSecretRef`, and TLS without `caCertSecretRef`, with a message naming a form
 that works. `SASL_PLAINTEXT` + `PLAIN` SHALL be accepted (libraries may not connect until they are updated).
 
 #### Scenario: SASL PLAIN without TLS
@@ -103,9 +125,9 @@ that works. `SASL_PLAINTEXT` + `PLAIN` SHALL be accepted (libraries may not conn
 
 #### Scenario: SASL PLAIN over TLS without a client certificate
 
-- GIVEN `address.protocol` `SASL_SSL`, `saslMechanism: PLAIN` and `clientCert: false`
+- GIVEN `address.protocol` `SASL_SSL`, `saslMechanism: PLAIN` and no `credentials.client.clientCertSecretRef`
 - WHEN the CR is applied
-- THEN the API server SHALL reject it, naming `clientCert: true` or `saslMechanism: SCRAM`
+- THEN the API server SHALL reject it, naming `clientCertSecretRef` or `saslMechanism: SCRAM`
 
 #### Scenario: TLS client without CA
 

@@ -113,16 +113,24 @@ spec:
                     description: KafkaCredential is one Kafka credential. The MaaS
                       auth type is derived, not stored.
                     properties:
-                      clientCert:
-                        default: false
-                        description: ClientCert selects mTLS. Only valid with SSL
-                          or SASL_SSL.
-                        type: boolean
+                      clientCertSecretRef:
+                        description: |-
+                          ClientCertSecretRef selects mTLS. Only valid with SSL or SASL_SSL.
+                          Secret data keys are tls.crt and tls.key, as in a kubernetes.io/tls Secret.
+                        properties:
+                          name:
+                            description: Name is the Secret metadata.name in this
+                              namespace.
+                            minLength: 1
+                            type: string
+                        required:
+                        - name
+                        type: object
                       credentialsSecretRef:
                         description: |-
-                          CredentialsSecretRef is required when saslMechanism is set or clientCert is true.
-                          Secret data keys are admin-username and admin-password for admin, client-username and client-password for client,
-                          plus clientKey and clientCert when clientCert is true. Admin and client may name the same Secret.
+                          CredentialsSecretRef is required when saslMechanism is set and forbidden otherwise.
+                          Secret data keys are admin-username and admin-password for admin, client-username and client-password for client.
+                          Admin and client may name the same Secret.
                         properties:
                           name:
                             description: Name is the Secret metadata.name in this
@@ -137,16 +145,24 @@ spec:
                     description: KafkaCredential is one Kafka credential. The MaaS
                       auth type is derived, not stored.
                     properties:
-                      clientCert:
-                        default: false
-                        description: ClientCert selects mTLS. Only valid with SSL
-                          or SASL_SSL.
-                        type: boolean
+                      clientCertSecretRef:
+                        description: |-
+                          ClientCertSecretRef selects mTLS. Only valid with SSL or SASL_SSL.
+                          Secret data keys are tls.crt and tls.key, as in a kubernetes.io/tls Secret.
+                        properties:
+                          name:
+                            description: Name is the Secret metadata.name in this
+                              namespace.
+                            minLength: 1
+                            type: string
+                        required:
+                        - name
+                        type: object
                       credentialsSecretRef:
                         description: |-
-                          CredentialsSecretRef is required when saslMechanism is set or clientCert is true.
-                          Secret data keys are admin-username and admin-password for admin, client-username and client-password for client,
-                          plus clientKey and clientCert when clientCert is true. Admin and client may name the same Secret.
+                          CredentialsSecretRef is required when saslMechanism is set and forbidden otherwise.
+                          Secret data keys are admin-username and admin-password for admin, client-username and client-password for client.
+                          Admin and client may name the same Secret.
                         properties:
                           name:
                             description: Name is the Secret metadata.name in this
@@ -185,24 +201,24 @@ spec:
                 key ca.crt)
               rule: (self.address.protocol != 'SSL' && self.address.protocol != 'SASL_SSL')
                 || has(self.address.caCertSecretRef)
-            - message: clientCert is only valid when address.protocol is SSL or SASL_SSL
-              rule: (!self.credentials.admin.clientCert && !self.credentials.client.clientCert)
+            - message: clientCertSecretRef is only valid when address.protocol is
+                SSL or SASL_SSL
+              rule: (!has(self.credentials.admin.clientCertSecretRef) && !has(self.credentials.client.clientCertSecretRef))
                 || self.address.protocol == 'SSL' || self.address.protocol == 'SASL_SSL'
             - message: credentials.admin.credentialsSecretRef is required when saslMechanism
-                or admin.clientCert is set and forbidden otherwise
-              rule: (has(self.address.saslMechanism) || self.credentials.admin.clientCert)
-                == has(self.credentials.admin.credentialsSecretRef)
+                is set and forbidden otherwise
+              rule: has(self.address.saslMechanism) == has(self.credentials.admin.credentialsSecretRef)
             - message: credentials.client.credentialsSecretRef is required when saslMechanism
-                or client.clientCert is set and forbidden otherwise
-              rule: (has(self.address.saslMechanism) || self.credentials.client.clientCert)
-                == has(self.credentials.client.credentialsSecretRef)
-            - message: credentials.admin and credentials.client must both set credentialsSecretRef
-                or both omit it
-              rule: has(self.credentials.admin.credentialsSecretRef) == has(self.credentials.client.credentialsSecretRef)
-            - message: client libraries cannot use SASL_SSL with PLAIN unless credentials.client.clientCert
-                is true. Set clientCert true or set address.saslMechanism to SCRAM
+                is set and forbidden otherwise
+              rule: has(self.address.saslMechanism) == has(self.credentials.client.credentialsSecretRef)
+            - message: without saslMechanism credentials.admin and credentials.client
+                must both set clientCertSecretRef or both omit it
+              rule: has(self.address.saslMechanism) || (has(self.credentials.admin.clientCertSecretRef)
+                == has(self.credentials.client.clientCertSecretRef))
+            - message: client libraries cannot use SASL_SSL with PLAIN unless credentials.client.clientCertSecretRef
+                is set. Set clientCertSecretRef or set address.saslMechanism to SCRAM
               rule: '!(self.address.protocol == ''SASL_SSL'' && self.address.saslMechanism
-                == ''PLAIN'' && !self.credentials.client.clientCert)'
+                == ''PLAIN'' && !has(self.credentials.client.clientCertSecretRef))'
           status:
             description: |-
               OperatorStatus is the status of a KafkaInstance or RabbitInstance.
