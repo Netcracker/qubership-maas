@@ -114,8 +114,9 @@ both optional. The MaaS auth type SHALL be derived from `address.protocol`, `sas
 
 Topic responses SHALL be built as before the operator, for CR-managed and REST-registered instances alike: the stored
 `addresses` map, the client credential under its MaaS auth type, and `caCert`, with nothing added or removed. The CRD
-SHALL reject `SASL_SSL` + `PLAIN` without `credentials.client.clientCertSecretRef`, and TLS without `caCertSecretRef`, with a message naming a form
-that works. `SASL_PLAINTEXT` + `PLAIN` SHALL be accepted (libraries may not connect until they are updated).
+SHALL reject `SASL_SSL` + `PLAIN` without `credentials.client.clientCertSecretRef`, and TLS without
+`caCertSecretRef`, with a message naming a form that works. `SASL_PLAINTEXT` + `PLAIN` SHALL be accepted
+(libraries may not connect until they are updated).
 
 #### Scenario: SASL PLAIN without TLS
 

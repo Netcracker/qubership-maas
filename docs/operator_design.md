@@ -535,9 +535,9 @@ one-key map; a REST-registered row keeps whatever map it already has.
 
 **Client libraries.** Existing client libraries are compatible: a CR-managed response is the same shape they already
 read. They should still be adapted to the new Kafka credential design: choose the TLS setting and SASL mechanism from
-the listener protocol and the credential (as `address.protocol`, `saslMechanism` and `clientCertSecretRef` describe it in the
-CR), not from a fixed list of address key and credential type pairs. Until then, CEL still rejects row 6. Row 2
-(`SASL_PLAINTEXT` + `PLAIN`) is allowed on the CR so a later library fix can use it.
+the listener protocol and the credential (as `address.protocol`, `saslMechanism` and `clientCertSecretRef`
+describe it in the CR), not from a fixed list of address key and credential type pairs. Until then, CEL still
+rejects row 6. Row 2 (`SASL_PLAINTEXT` + `PLAIN`) is allowed on the CR so a later library fix can use it.
 
 How each `client` credential reaches the libraries. `admin` may use any row:
 
