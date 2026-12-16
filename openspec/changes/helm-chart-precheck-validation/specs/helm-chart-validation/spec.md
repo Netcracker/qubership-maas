@@ -18,30 +18,23 @@ resource kinds of the minimal render SHALL be a subset of those of the max rende
 - **WHEN** the chart is rendered
 - **THEN** the output includes monitoring and cluster-wide RBAC resources that the minimal render does not have
 
-### Requirement: Pre-check on Pull Request
+### Requirement: Pre-check on Build
 
-`.github/workflows/helm-precheck.yaml` SHALL call the `platform-ci-toolkit` `prechecks.yml` workflow, pinned to a
-full commit SHA, for pull requests that change `helm-templates/**` or the workflow itself. The check SHALL lint the
-chart with `values-minimal.yaml`, render it with every profile, validate the manifests with `kubeconform`, and
-validate the `troubleshoot-maas` skill.
+The build workflow SHALL call the `platform-ci-toolkit` `prechecks.yml` workflow, pinned to a full commit SHA.
+The check SHALL lint the chart with `values-minimal.yaml`, render it with every profile, validate the manifests
+with `kubeconform`, and validate the `troubleshoot-maas` skill. Tag pushes SHALL skip it.
 
 #### Scenario: Chart change
 
-- **GIVEN** a pull request that changes the chart
-- **WHEN** it is opened or updated
+- **GIVEN** a push or pull request that changes the chart
+- **WHEN** the build workflow runs
 - **THEN** the pre-check runs
 
-#### Scenario: Invalid manifest
+#### Scenario: Skill change
 
-- **GIVEN** a template that renders a manifest that does not match its schema
-- **WHEN** the pre-check runs
-- **THEN** the check fails
-
-#### Scenario: No chart change
-
-- **GIVEN** a pull request that changes neither the chart nor the workflow
-- **WHEN** it is opened or updated
-- **THEN** the pre-check does not run
+- **GIVEN** a push or pull request that changes the `troubleshoot-maas` skill
+- **WHEN** the build workflow runs
+- **THEN** the skill is validated
 
 ### Requirement: Local Chart Checks
 
