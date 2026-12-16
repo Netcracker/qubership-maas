@@ -86,7 +86,7 @@ Integration tests (Maven, repo root):
 mvn -pl maas-integration-tests verify
 ```
 
-CI for Go runs via `.github/workflows/maas---build-on-push.yaml` with `go-module-dir: maas/maas-service`. Prefer
+CI for Go runs via `.github/workflows/build.yaml` with `go-module-dir: maas/maas-service`. Prefer
 matching that module path locally.
 
 Before every commit check linters, build, tests.
