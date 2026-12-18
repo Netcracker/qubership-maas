@@ -86,7 +86,7 @@ Integration tests (Maven, repo root):
 mvn -pl maas-integration-tests verify
 ```
 
-CI for Go runs via `.github/workflows/maas---build-on-push.yaml` with `go-module-dir: maas/maas-service`. Prefer
+CI for Go runs via `.github/workflows/build.yaml` with `go-module-dir: maas/maas-service`. Prefer
 matching that module path locally.
 
 Before every commit check linters, build, tests.
@@ -143,3 +143,20 @@ commit and push
 - Until that exact command appears, only edit files locally; show a diff summary and a proposed commit message if
   useful, then wait.
 - Do not amend, force-push, or skip hooks unless the user explicitly asks in addition to `commit and push`.
+
+## Helm chart checks
+
+After changing a Helm chart or its values profiles, run these from the
+repository root.
+
+```bash
+helm lint helm-templates/maas-service \
+  -f helm-templates/maas-service/value-profiles/values-minimal.yaml
+
+for profile in helm-templates/maas-service/value-profiles/*.yaml; do
+  helm template test helm-templates/maas-service -f "$profile" > /dev/null &&
+    echo "PASS $profile" || echo "FAIL $profile"
+done
+```
+
+The lint command must succeed and every profile must print `PASS`.
