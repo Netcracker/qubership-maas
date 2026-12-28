@@ -30,10 +30,12 @@ func (h HttpHelperImpl) DoRequest(ctx context.Context, method string, url string
 	}
 	log.DebugC(ctx, "%v %v,\n\tData: %+v", method, url, s)
 
-	response, err := h.httpClient.R().
-		SetBasicAuth(user, password).
-		SetBody(s).
-		Execute(method, url)
+	request := h.httpClient.R().SetBasicAuth(user, password)
+	// resty sends a string body as text/plain; RabbitMQ 4.3.8+ rejects that with 415 on POST /api/bindings
+	if body != nil {
+		request.SetHeader("Content-Type", "application/json").SetBody(s)
+	}
+	response, err := request.Execute(method, url)
 
 	if err != nil {
 		log.ErrorC(ctx, "error during sending http request: %v", err)
