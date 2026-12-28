@@ -1,19 +1,30 @@
-# Tenant CR
+# MaaSTenant CR
 
-A `maas.netcracker.com/v1` `Tenant` registers a tenant in MaaS at deploy time, without calling the synchronize-tenants
-REST API. Tenant topics are then created for it as for any registered tenant.
+A `maas.netcracker.com/v1` `MaaSTenant` registers a tenant in MaaS at deploy time, without calling the
+synchronize-tenants REST API. Tenant topics are then created for it as for any registered tenant.
 
 ```yaml
 apiVersion: maas.netcracker.com/v1
-kind: Tenant
+kind: MaaSTenant
 metadata:
-  name: tenant-default
+  name: default
   namespace: my-namespace
+  labels:
+    app.kubernetes.io/name: tenant-manager
+    app.kubernetes.io/part-of: Cloud-Core
+    app.kubernetes.io/managed-by: operator
+    app.kubernetes.io/managed-by-operator: tenant-manager-operator
+    app.kubernetes.io/processed-by-operator: maas-operator
+    deployment.netcracker.com/sessionId: deployment-session-id
+    deployer.cleanup/allow: "true"
 spec:
   operatorNamespace: maas
   tenantName: default
   externalId: 11111111-2222-4333-8444-555555555555
 ```
+
+The metadata labels shown are the BASS labels set by `tenant-manager-operator`; the MaaS operator neither requires nor
+modifies them.
 
 | Field               | Mutable | Description                                                      |
 |---------------------|:-------:|------------------------------------------------------------------|
@@ -25,7 +36,7 @@ All three fields are required, and the CRD schema rejects blank values. The tena
 
 ## Behavior
 
-- Only resources whose `spec.operatorNamespace` equals the MaaS `CLOUD_NAMESPACE` are processed.
+- Only `MaaSTenant` resources whose `spec.operatorNamespace` equals the MaaS `CLOUD_NAMESPACE` are processed.
 - The operator registers the tenant with the same logic as `synchronize-tenants`: a new `externalId` is stored and gets
   a topic for every `tenant` topic definition of the namespace. A registered tenant is left unchanged.
 - On success the resource reports `Ready=True` with reason `TenantRegistered` and `status.observedGeneration`.
@@ -36,10 +47,11 @@ All three fields are required, and the CRD schema rejects blank values. The tena
 - No finalizer: deleting the resource keeps the tenant registration and its topics.
 - Changing `externalId` registers a new tenant and keeps the previous one.
 - Changing only `tenantName` does not update the stored tenant.
-- No Kubernetes Events are recorded for `Tenant` resources.
+- No Kubernetes Events are recorded for `MaaSTenant` resources.
 
 ## Installation
 
 Set `OPERATOR_ENABLED=true`. The operator runs inside `maas-service` when the execution mode is active, on the replica
-holding the `maas-operator-leader` Lease. The chart installs the CRD and RBAC; with `restrictedEnvironment=true` a
-cluster administrator applies the CRD, ClusterRole and ClusterRoleBinding. Kubernetes 1.32 or newer is required.
+holding the `maas-operator-leader` Lease. The chart installs the `maastenants.maas.netcracker.com` CRD and RBAC; with
+`restrictedEnvironment=true` a cluster administrator applies the CRD, ClusterRole and ClusterRoleBinding. Kubernetes
+1.32 or newer is required.

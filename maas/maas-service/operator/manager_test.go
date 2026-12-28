@@ -49,7 +49,7 @@ func TestStartFailsWithoutKubernetesConfig(t *testing.T) {
 }
 
 // fakeDiscovery answers the discovery requests the manager makes at start-up,
-// so the Tenant resource is known without a real API server.
+// so the MaaSTenant resource is known without a real API server.
 func fakeDiscovery(t *testing.T) *httptest.Server {
 	t.Helper()
 	responses := map[string]string{
@@ -59,7 +59,7 @@ func fakeDiscovery(t *testing.T) *httptest.Server {
 			`"versions":[{"groupVersion":"maas.netcracker.com/v1","version":"v1"}],` +
 			`"preferredVersion":{"groupVersion":"maas.netcracker.com/v1","version":"v1"}}]}`,
 		"/apis/maas.netcracker.com/v1": `{"kind":"APIResourceList","groupVersion":"maas.netcracker.com/v1",` +
-			`"resources":[{"name":"tenants","singularName":"tenant","namespaced":true,"kind":"Tenant",` +
+			`"resources":[{"name":"maastenants","singularName":"maastenant","namespaced":true,"kind":"MaaSTenant",` +
 			`"verbs":["get","list","watch"]}]}`,
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -75,7 +75,7 @@ func fakeDiscovery(t *testing.T) *httptest.Server {
 	return server
 }
 
-func TestStartRegistersTheTenantController(t *testing.T) {
+func TestStartRegistersTheMaaSTenantController(t *testing.T) {
 	server := fakeDiscovery(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	// Cancelled before start: the manager's background run ends at once.

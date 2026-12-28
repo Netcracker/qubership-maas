@@ -26,18 +26,18 @@ type TenantService interface {
 	ApplyTenants(ctx context.Context, reqBody string) ([]model.SyncTenantsResp, error)
 }
 
-// TenantReconciler registers Tenant resources in MaaS.
+// MaaSTenantReconciler registers MaaSTenant resources in MaaS.
 //
 // MVP scope: it registers the tenant and reports Ready. It adds no finalizer and
-// performs no spec validation, so deleting a Tenant removes nothing from MaaS.
-type TenantReconciler struct {
+// performs no spec validation, so deleting a MaaSTenant removes nothing from MaaS.
+type MaaSTenantReconciler struct {
 	client.Client
 	Tenants     TenantService
 	MyNamespace string
 }
 
-func (r *TenantReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
-	tenant := &maasv1.Tenant{}
+func (r *MaaSTenantReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+	tenant := &maasv1.MaaSTenant{}
 	if err := r.Get(ctx, req.NamespacedName, tenant); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
@@ -50,7 +50,7 @@ func (r *TenantReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 
 	registrationErr := r.register(ctx, tenant)
 	if registrationErr != nil {
-		log.ErrorC(ctx, "Failed to register Tenant %s: %v", req.NamespacedName, registrationErr)
+		log.ErrorC(ctx, "Failed to register MaaSTenant %s: %v", req.NamespacedName, registrationErr)
 		tenant.Status.Phase = maasv1.PhaseBackingOff
 		setConditions(tenant, metav1.ConditionFalse, reasonTenantRegistrationFailed, registrationErr.Error())
 	} else {
@@ -67,7 +67,7 @@ func (r *TenantReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 }
 
 // register applies the tenant through the same logic as the synchronize-tenants REST API.
-func (r *TenantReconciler) register(ctx context.Context, tenant *maasv1.Tenant) error {
+func (r *MaaSTenantReconciler) register(ctx context.Context, tenant *maasv1.MaaSTenant) error {
 	body, err := json.Marshal([]map[string]string{{
 		"name":       tenant.Spec.TenantName,
 		"externalId": tenant.Spec.ExternalID,
@@ -80,7 +80,7 @@ func (r *TenantReconciler) register(ctx context.Context, tenant *maasv1.Tenant) 
 	return err
 }
 
-func setConditions(tenant *maasv1.Tenant, ready metav1.ConditionStatus, reason, message string) {
+func setConditions(tenant *maasv1.MaaSTenant, ready metav1.ConditionStatus, reason, message string) {
 	apimeta.SetStatusCondition(&tenant.Status.Conditions, metav1.Condition{
 		Type:               maasv1.ConditionReady,
 		Status:             ready,
@@ -96,10 +96,10 @@ func setConditions(tenant *maasv1.Tenant, ready metav1.ConditionStatus, reason, 
 	})
 }
 
-// SetupWithManager registers the Tenant controller with the manager.
-func (r *TenantReconciler) SetupWithManager(mgr ctrl.Manager) error {
+// SetupWithManager registers the MaaSTenant controller with the manager.
+func (r *MaaSTenantReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
-		For(&maasv1.Tenant{}, builder.WithPredicates(predicate.GenerationChangedPredicate{})).
+		For(&maasv1.MaaSTenant{}, builder.WithPredicates(predicate.GenerationChangedPredicate{})).
 		Named("tenant").
 		Complete(r)
 }

@@ -37,7 +37,7 @@ var (
 )
 
 func addKnownTypes(scheme *runtime.Scheme) error {
-	scheme.AddKnownTypes(GroupVersion, &Tenant{}, &TenantList{})
+	scheme.AddKnownTypes(GroupVersion, &MaaSTenant{}, &MaaSTenantList{})
 	metav1.AddToGroupVersion(scheme, GroupVersion)
 	return nil
 }

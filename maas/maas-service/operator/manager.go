@@ -32,8 +32,8 @@ func Enabled() bool {
 }
 
 // Start runs the operator in the background until ctx is cancelled. Only the
-// replica holding the leader Lease reconciles Tenant resources assigned to the
-// MaaS namespace.
+// replica holding the leader Lease reconciles MaaSTenant resources assigned to
+// the MaaS namespace.
 func Start(ctx context.Context, tenantService TenantService) error {
 	cloudNamespace := os.Getenv("CLOUD_NAMESPACE")
 	if cloudNamespace == "" {
@@ -51,9 +51,9 @@ func start(ctx context.Context, restConfig *rest.Config, cloudNamespace string, 
 	if err != nil {
 		return err
 	}
-	reconciler := &TenantReconciler{Client: mgr.GetClient(), Tenants: tenantService, MyNamespace: cloudNamespace}
+	reconciler := &MaaSTenantReconciler{Client: mgr.GetClient(), Tenants: tenantService, MyNamespace: cloudNamespace}
 	if err := reconciler.SetupWithManager(mgr); err != nil {
-		return fmt.Errorf("register Tenant controller: %w", err)
+		return fmt.Errorf("register MaaSTenant controller: %w", err)
 	}
 
 	go func() {
@@ -65,8 +65,8 @@ func start(ctx context.Context, restConfig *rest.Config, cloudNamespace string, 
 	return nil
 }
 
-// newManager creates the manager that caches only Tenant resources assigned to
-// cloudNamespace and elects its leader in that namespace.
+// newManager creates the manager that caches only MaaSTenant resources assigned
+// to cloudNamespace and elects its leader in that namespace.
 func newManager(restConfig *rest.Config, cloudNamespace string) (ctrl.Manager, error) {
 	scheme := runtime.NewScheme()
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
@@ -82,7 +82,7 @@ func newManager(restConfig *rest.Config, cloudNamespace string) (ctrl.Manager, e
 		LeaderElectionReleaseOnCancel: true,
 		Cache: cache.Options{
 			ByObject: map[client.Object]cache.ByObject{
-				&maasv1.Tenant{}: {Field: fields.OneTermEqualSelector("spec.operatorNamespace", cloudNamespace)},
+				&maasv1.MaaSTenant{}: {Field: fields.OneTermEqualSelector("spec.operatorNamespace", cloudNamespace)},
 			},
 		},
 	})

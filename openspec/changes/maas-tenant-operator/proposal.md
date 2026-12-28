@@ -7,16 +7,16 @@ about them and creates no tenant topics for them.
 
 ## What Changes
 
-- Add the `maas.netcracker.com/v1` `Tenant` custom resource.
-- Add an in-process operator, enabled by `OPERATOR_ENABLED`, that registers each claimed `Tenant` through the existing
-  tenant synchronization logic and reports `Ready=True`.
+- Add the `maas.netcracker.com/v1` `MaaSTenant` custom resource.
+- Add an in-process operator, enabled by `OPERATOR_ENABLED`, that registers each claimed `MaaSTenant` through the
+  existing tenant synchronization logic and reports `Ready=True`.
 - MVP: no finalizer, no controller-side validation, no cleanup on deletion or `externalId` change.
 
 ## Capabilities
 
 ### New Capabilities
 
-- `tenant-operator`: deploy-time tenant registration through the `Tenant` custom resource.
+- `tenant-operator`: deploy-time tenant registration through the `MaaSTenant` custom resource.
 
 ### Modified Capabilities
 
@@ -24,5 +24,5 @@ about them and creates no tenant topics for them.
 
 ## Impact
 
-`maas-service` gains a controller-runtime manager and Kubernetes dependencies; the chart gains the `Tenant` CRD and
-read/status RBAC. The REST API and the tenant service are unchanged.
+`maas-service` gains a controller-runtime manager and Kubernetes dependencies; the chart gains the `MaaSTenant` CRD
+and read/status RBAC. The REST API and the tenant service are unchanged.

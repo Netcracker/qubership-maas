@@ -32,21 +32,21 @@ func (s *stubTenantService) ApplyTenants(ctx context.Context, reqBody string) ([
 	return nil, s.err
 }
 
-func reconcileTenant(t *testing.T, operatorNamespace string, service *stubTenantService) (*maasv1.Tenant, error) {
+func reconcileTenant(t *testing.T, operatorNamespace string, service *stubTenantService) (*maasv1.MaaSTenant, error) {
 	t.Helper()
 	scheme := runtime.NewScheme()
 	require.NoError(t, maasv1.AddToScheme(scheme))
 	key := types.NamespacedName{Namespace: "app", Name: "acme"}
-	tenant := &maasv1.Tenant{
+	tenant := &maasv1.MaaSTenant{
 		ObjectMeta: metav1.ObjectMeta{Namespace: key.Namespace, Name: key.Name, Generation: 1},
-		Spec:       maasv1.TenantSpec{OperatorNamespace: operatorNamespace, TenantName: "acme", ExternalID: "ext-1"},
+		Spec:       maasv1.MaaSTenantSpec{OperatorNamespace: operatorNamespace, TenantName: "acme", ExternalID: "ext-1"},
 	}
 	k8s := fake.NewClientBuilder().WithScheme(scheme).WithObjects(tenant).WithStatusSubresource(tenant).Build()
-	reconciler := &TenantReconciler{Client: k8s, Tenants: service, MyNamespace: "maas"}
+	reconciler := &MaaSTenantReconciler{Client: k8s, Tenants: service, MyNamespace: "maas"}
 
 	_, err := reconciler.Reconcile(context.Background(), ctrl.Request{NamespacedName: key})
 
-	stored := &maasv1.Tenant{}
+	stored := &maasv1.MaaSTenant{}
 	require.NoError(t, k8s.Get(context.Background(), key, stored))
 	return stored, err
 }
@@ -95,7 +95,7 @@ func TestReconcileIgnoresTenantThatIsGone(t *testing.T) {
 	require.NoError(t, maasv1.AddToScheme(scheme))
 	k8s := fake.NewClientBuilder().WithScheme(scheme).Build()
 	service := &stubTenantService{}
-	reconciler := &TenantReconciler{Client: k8s, Tenants: service, MyNamespace: "maas"}
+	reconciler := &MaaSTenantReconciler{Client: k8s, Tenants: service, MyNamespace: "maas"}
 
 	_, err := reconciler.Reconcile(context.Background(), ctrl.Request{
 		NamespacedName: types.NamespacedName{Namespace: "app", Name: "gone"},
@@ -108,9 +108,9 @@ func TestReconcileIgnoresTenantThatIsGone(t *testing.T) {
 func TestReconcileReturnsStatusWriteError(t *testing.T) {
 	scheme := runtime.NewScheme()
 	require.NoError(t, maasv1.AddToScheme(scheme))
-	tenant := &maasv1.Tenant{
+	tenant := &maasv1.MaaSTenant{
 		ObjectMeta: metav1.ObjectMeta{Namespace: "app", Name: "acme", Generation: 1},
-		Spec:       maasv1.TenantSpec{OperatorNamespace: "maas", TenantName: "acme", ExternalID: "ext-1"},
+		Spec:       maasv1.MaaSTenantSpec{OperatorNamespace: "maas", TenantName: "acme", ExternalID: "ext-1"},
 	}
 	statusWriteErr := errors.New("status write rejected")
 	base := fake.NewClientBuilder().WithScheme(scheme).WithObjects(tenant).WithStatusSubresource(tenant).Build()
@@ -119,7 +119,7 @@ func TestReconcileReturnsStatusWriteError(t *testing.T) {
 			return statusWriteErr
 		},
 	})
-	reconciler := &TenantReconciler{Client: k8s, Tenants: &stubTenantService{}, MyNamespace: "maas"}
+	reconciler := &MaaSTenantReconciler{Client: k8s, Tenants: &stubTenantService{}, MyNamespace: "maas"}
 
 	_, err := reconciler.Reconcile(context.Background(), ctrl.Request{
 		NamespacedName: types.NamespacedName{Namespace: "app", Name: "acme"},

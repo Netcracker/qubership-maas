@@ -29,17 +29,17 @@ const (
 	PhaseBackingOff Phase = "BackingOff"
 )
 
-// Condition types emitted on Tenant resources.
+// Condition types emitted on MaaSTenant resources.
 const (
 	ConditionReady   = "Ready"
 	ConditionStalled = "Stalled"
 )
 
-// TenantSpec defines the desired state of Tenant.
+// MaaSTenantSpec defines the desired state of MaaSTenant.
 //
-// A Tenant registers an active tenant in MaaS for metadata.namespace, the same
-// way the synchronize-tenants REST API does.
-type TenantSpec struct {
+// A MaaSTenant registers an active tenant in MaaS for metadata.namespace, the
+// same way the synchronize-tenants REST API does.
+type MaaSTenantSpec struct {
 	// operatorNamespace is the namespace where the MaaS instance responsible
 	// for this resource is deployed. It must match that instance's
 	// CLOUD_NAMESPACE and is immutable after creation.
@@ -65,8 +65,8 @@ type TenantSpec struct {
 	ExternalID string `json:"externalId"`
 }
 
-// TenantStatus defines the observed state of Tenant.
-type TenantStatus struct {
+// MaaSTenantStatus defines the observed state of MaaSTenant.
+type MaaSTenantStatus struct {
 	// phase is a human-readable summary of the conditions below. Do not
 	// automate against it; read conditions instead.
 	// +optional
@@ -92,34 +92,34 @@ type TenantStatus struct {
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
 // +kubebuilder:selectablefield:JSONPath=".spec.operatorNamespace"
-// +kubebuilder:resource:scope=Namespaced,path=tenants,singular=tenant,shortName=mten,categories=maas
+// +kubebuilder:resource:scope=Namespaced,path=maastenants,singular=maastenant,shortName=mten,categories=maas
 // +kubebuilder:printcolumn:name="Phase",type="string",JSONPath=".status.phase"
 // +kubebuilder:printcolumn:name="Ready",type="string",JSONPath=".status.conditions[?(@.type=='Ready')].status"
 // +kubebuilder:printcolumn:name="TenantName",type="string",JSONPath=".spec.tenantName"
 // +kubebuilder:printcolumn:name="ExternalId",type="string",JSONPath=".spec.externalId"
 // +kubebuilder:printcolumn:name="Age",type="date",JSONPath=".metadata.creationTimestamp"
 
-// Tenant registers an active tenant in MaaS so tenant topics are created for it.
-type Tenant struct {
+// MaaSTenant registers an active tenant in MaaS so tenant topics are created for it.
+type MaaSTenant struct {
 	metav1.TypeMeta `json:",inline"`
 
 	// metadata is standard object metadata.
 	// +optional
 	metav1.ObjectMeta `json:"metadata,omitempty"`
 
-	// spec defines the desired state of Tenant.
-	Spec TenantSpec `json:"spec"`
+	// spec defines the desired state of MaaSTenant.
+	Spec MaaSTenantSpec `json:"spec"`
 
-	// status defines the observed state of Tenant.
+	// status defines the observed state of MaaSTenant.
 	// +optional
-	Status TenantStatus `json:"status,omitempty"`
+	Status MaaSTenantStatus `json:"status,omitempty"`
 }
 
 // +kubebuilder:object:root=true
 
-// TenantList contains a list of Tenant.
-type TenantList struct {
+// MaaSTenantList contains a list of MaaSTenant.
+type MaaSTenantList struct {
 	metav1.TypeMeta `json:",inline"`
 	metav1.ListMeta `json:"metadata,omitempty"`
-	Items           []Tenant `json:"items"`
+	Items           []MaaSTenant `json:"items"`
 }

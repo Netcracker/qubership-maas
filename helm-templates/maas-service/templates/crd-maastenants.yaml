@@ -5,18 +5,18 @@ kind: CustomResourceDefinition
 metadata:
   annotations:
     controller-gen.kubebuilder.io/version: v0.20.1
-  name: tenants.maas.netcracker.com
+  name: maastenants.maas.netcracker.com
 spec:
   group: maas.netcracker.com
   names:
     categories:
     - maas
-    kind: Tenant
-    listKind: TenantList
-    plural: tenants
+    kind: MaaSTenant
+    listKind: MaaSTenantList
+    plural: maastenants
     shortNames:
     - mten
-    singular: tenant
+    singular: maastenant
   scope: Namespaced
   versions:
   - additionalPrinterColumns:
@@ -38,8 +38,8 @@ spec:
     name: v1
     schema:
       openAPIV3Schema:
-        description: Tenant registers an active tenant in MaaS so tenant topics are
-          created for it.
+        description: MaaSTenant registers an active tenant in MaaS so tenant topics
+          are created for it.
         properties:
           apiVersion:
             description: |-
@@ -59,7 +59,7 @@ spec:
           metadata:
             type: object
           spec:
-            description: spec defines the desired state of Tenant.
+            description: spec defines the desired state of MaaSTenant.
             properties:
               externalId:
                 description: |-
@@ -93,7 +93,7 @@ spec:
             - tenantName
             type: object
           status:
-            description: status defines the observed state of Tenant.
+            description: status defines the observed state of MaaSTenant.
             properties:
               conditions:
                 description: |-
