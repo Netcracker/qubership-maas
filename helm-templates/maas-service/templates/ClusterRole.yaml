@@ -14,6 +14,10 @@ rules:
   - apiGroups: [ maas.netcracker.com ]
     resources: [ kafkainstances, rabbitinstances ]
     verbs: [ get, list, watch, patch ]
+  # Tenant CRs: no finalizer, so the operator only reads them and writes their status.
+  - apiGroups: [ maas.netcracker.com ]
+    resources: [ tenants ]
+    verbs: [ get, list, watch ]
   # Declaration CRs live in application namespaces. Deleting a CR does not delete the topic/vhost, so there is
   # no finalizer and no patch on the resource itself.
   - apiGroups: [ maas.netcracker.com ]
@@ -23,6 +27,7 @@ rules:
     resources:
       - kafkainstances/status
       - rabbitinstances/status
+      - tenants/status
       - kafkatopics/status
       - kafkatenanttopics/status
       - kafkalazytopics/status

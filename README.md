@@ -26,7 +26,8 @@ registration is optional for MaaS to start; when needed, pass
 install-time parameters `MAAS_KAFKA_INSTANCE_BODY` /
 `MAAS_RABBIT_INSTANCE_BODY` (envgen → ArgoCD) or use the manager REST
 API. `KafkaInstance` / `RabbitInstance` CRs are a future registration
-path.
+path. `maas.netcracker.com/v1` `Tenant` CRs register tenants at deploy time
+(see [Tenant CR](docs/tenant_operator.md)).
 
 An application that plans to use MaaS must enable MaaS integration in
 CMDB for its namespace. Application microservices shouldn't interact

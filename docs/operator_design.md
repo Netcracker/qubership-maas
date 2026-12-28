@@ -39,6 +39,9 @@ Background (Lease lock, alternatives): `[operator_design_notes.md](operator_desi
 
 ## Overview
 
+Implemented so far: the `maas.netcracker.com/v1` `Tenant` CR, described in [Tenant CR](tenant_operator.md). The design
+below covers broker instances and is not implemented yet.
+
 MaaS operator is a Kubernetes operator that integrates with maas-service. It runs cluster-wide and manages the following
 custom resources (CRs):
 

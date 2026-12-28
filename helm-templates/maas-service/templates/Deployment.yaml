@@ -93,6 +93,8 @@ spec:
               value: "{{ .Values.M2M_AUTH_MODE }}"
             - name: KUBERNETES_M2M_AUDIENCE
               value: "{{ .Values.KUBERNETES_M2M_AUDIENCE }}"
+            - name: OPERATOR_ENABLED
+              value: "{{ .Values.OPERATOR_ENABLED }}"
           resources:
             requests:
               cpu: "{{ .Values.CPU_REQUEST }}"

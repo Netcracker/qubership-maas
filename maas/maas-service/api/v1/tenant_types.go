@@ -1,0 +1,129 @@
+/*
+Copyright 2026.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package v1
+
+import (
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+)
+
+// Phase is a human-readable summary of the resource state for kubectl output.
+// Automation must read status.conditions instead.
+type Phase string
+
+const (
+	PhaseSucceeded  Phase = "Succeeded"
+	PhaseBackingOff Phase = "BackingOff"
+)
+
+// Condition types emitted on Tenant resources.
+const (
+	ConditionReady   = "Ready"
+	ConditionStalled = "Stalled"
+)
+
+// TenantSpec defines the desired state of Tenant.
+//
+// A Tenant registers an active tenant in MaaS for metadata.namespace, the same
+// way the synchronize-tenants REST API does.
+type TenantSpec struct {
+	// operatorNamespace is the namespace where the MaaS instance responsible
+	// for this resource is deployed. It must match that instance's
+	// CLOUD_NAMESPACE and is immutable after creation.
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=63
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
+	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="spec.operatorNamespace is immutable after creation"
+	OperatorNamespace string `json:"operatorNamespace"`
+
+	// tenantName is the tenant's display name, stored in tenantPresentation when
+	// the tenant is first registered.
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:Pattern=`\S`
+	TenantName string `json:"tenantName"`
+
+	// externalId is the tenant identifier written as classifier.tenantId on
+	// tenant topics. It is an opaque non-empty string.
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:Pattern=`\S`
+	ExternalID string `json:"externalId"`
+}
+
+// TenantStatus defines the observed state of Tenant.
+type TenantStatus struct {
+	// phase is a human-readable summary of the conditions below. Do not
+	// automate against it; read conditions instead.
+	// +optional
+	Phase Phase `json:"phase,omitempty"`
+
+	// observedGeneration is the .metadata.generation last registered successfully.
+	// +optional
+	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
+
+	// conditions represent the current state of the resource. Ready=True means
+	// the tenant is registered in MaaS.
+	// +optional
+	// +listType=map
+	// +listMapKey=type
+	Conditions []metav1.Condition `json:"conditions,omitempty"`
+
+	// lastRequestId is the request ID of the most recent reconcile that wrote
+	// this status.
+	// +optional
+	LastRequestID string `json:"lastRequestId,omitempty"`
+}
+
+// +kubebuilder:object:root=true
+// +kubebuilder:subresource:status
+// +kubebuilder:selectablefield:JSONPath=".spec.operatorNamespace"
+// +kubebuilder:resource:scope=Namespaced,path=tenants,singular=tenant,shortName=mten,categories=maas
+// +kubebuilder:printcolumn:name="Phase",type="string",JSONPath=".status.phase"
+// +kubebuilder:printcolumn:name="Ready",type="string",JSONPath=".status.conditions[?(@.type=='Ready')].status"
+// +kubebuilder:printcolumn:name="TenantName",type="string",JSONPath=".spec.tenantName"
+// +kubebuilder:printcolumn:name="ExternalId",type="string",JSONPath=".spec.externalId"
+// +kubebuilder:printcolumn:name="Age",type="date",JSONPath=".metadata.creationTimestamp"
+
+// Tenant registers an active tenant in MaaS so tenant topics are created for it.
+type Tenant struct {
+	metav1.TypeMeta `json:",inline"`
+
+	// metadata is standard object metadata.
+	// +optional
+	metav1.ObjectMeta `json:"metadata,omitempty"`
+
+	// spec defines the desired state of Tenant.
+	Spec TenantSpec `json:"spec"`
+
+	// status defines the observed state of Tenant.
+	// +optional
+	Status TenantStatus `json:"status,omitempty"`
+}
+
+// +kubebuilder:object:root=true
+
+// TenantList contains a list of Tenant.
+type TenantList struct {
+	metav1.TypeMeta `json:",inline"`
+	metav1.ListMeta `json:"metadata,omitempty"`
+	Items           []Tenant `json:"items"`
+}
+
+func init() {
+	SchemeBuilder.Register(&Tenant{}, &TenantList{})
+}
