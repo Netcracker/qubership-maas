@@ -30,6 +30,7 @@ type KafkaInstanceService interface {
 
 	SetDefault(ctx context.Context, instance *model.KafkaInstance) (*model.KafkaInstance, error)
 	GetDefault(ctx context.Context) (*model.KafkaInstance, error)
+	ClearOperatorOwnership(ctx context.Context, instanceId string) error
 
 	Unregister(ctx context.Context, instanceId string) (*model.KafkaInstance, error)
 
@@ -106,6 +107,18 @@ func (s *KafkaInstanceServiceImpl) SetDefault(ctx context.Context, instance *mod
 
 func (s *KafkaInstanceServiceImpl) GetDefault(ctx context.Context) (*model.KafkaInstance, error) {
 	return s.dao.GetDefaultInstance(ctx)
+}
+
+func (s *KafkaInstanceServiceImpl) ClearOperatorOwnership(ctx context.Context, instanceId string) error {
+	if err := s.dao.ClearOperatorOwnership(ctx, instanceId); err != nil {
+		return err
+	}
+	instance, err := s.dao.GetInstanceById(ctx, instanceId)
+	if err != nil || instance == nil {
+		return err
+	}
+	s.broadcaster.ExecuteListeners(ctx, instance)
+	return nil
 }
 
 func (s *KafkaInstanceServiceImpl) Unregister(ctx context.Context, instanceId string) (*model.KafkaInstance, error) {

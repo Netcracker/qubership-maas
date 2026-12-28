@@ -11,15 +11,15 @@ Entities can be created via declarative configuration or REST API. MaaS also sup
 deployments. It persists state in PostgreSQL and returns broker connection metadata/credentials to clients — it does
 **not** proxy traffic to brokers.
 
-Applications can reach MaaS through maas-agent. Auth mode is M2M_AUTH_MODE: legacy
+Applications can reach MaaS through maas-agent. Auth mode is `M2M_AUTH_MODE`: legacy
 (Basic only, chart default), hybrid, or k8s. An unsupported value aborts startup. Do not
-reintroduce KUBERNETES_M2M_ENABLED. Kubernetes token audience is KUBERNETES_M2M_AUDIENCE.
+reintroduce `KUBERNETES_M2M_ENABLED`. Kubernetes token audience is `KUBERNETES_M2M_AUDIENCE`.
 
 Module path: `github.com/netcracker/qubership-maas`
 
 ## Tech stack
 
-- **Language:** Golang
+- **Language:** Go 1.27.1 or newer (minimum in `maas/maas-service/go.mod`; local installs and CI must be ≥ that line)
 - **HTTP:** Fiber v3 (`github.com/gofiber/fiber/v3`)
 - **DB:** PostgreSQL (`go-pg`, `pgx`), SQLite for some tests
 - **Kafka client:** IBM Sarama
@@ -37,6 +37,7 @@ maas/
     server.go                # Entry point
     application.yaml         # Runtime config
     controller/              # HTTP handlers
+    operator/                # Broker-instance operator (CR types in operator/api/v1)
     service/                 # Business logic (kafka, rabbit, bg2, composite, …)
     dao/                     # Persistence
     model/                   # Domain models / DTOs
@@ -89,14 +90,15 @@ mvn -pl maas-integration-tests verify
 CI for Go runs via `.github/workflows/maas---build-on-push.yaml` with `go-module-dir: maas/maas-service`. Prefer
 matching that module path locally.
 
-Before every commit check linters, build, tests.
-
 ## Code style & conventions
 
 - Prefer small, focused changes; match existing package layout (`controller` / `service` / `dao` / `model`).
-- Keep Go version in sync: `go.mod`, and `maas/Dockerfile` builder image, build file.
+- When raising the Go toolchain, bump `maas/maas-service/go.mod` (`go` directive), match `maas/Dockerfile` builder
+  image, and rely on CI `go-version-file` on that `go.mod`. Use Go **1.27.1+**; do not target a version below `go.mod`.
 - After adding/updating Go deps: run `go mod tidy` and `go mod vendor` so CI and offline builds stay consistent.
 - Do not edit files under `maas/maas-service/vendor/` by hand.
+- Do not edit `crds/*.yaml` by hand. Change `maas/maas-service/operator/api/v1` and run `make manifests` in
+  `maas/maas-service`. CI fails when that command leaves a diff.
 - Conventional Commits are enforced on PRs (`.github/workflows/pr-conventional-commits.yaml`).
 - Product behavior docs live in `docs/` and `README.md` — update them when changing public API or operational behavior.
 
@@ -128,7 +130,7 @@ files; do not hand-edit a vendored CLI copy.
 
 For 403/502, missing broker registration, unhealthy Kafka or Rabbit, topic or vhost drift,
 instance recovery, Cloud-Core validation, or DR standby, follow
-`.cursor/rules/troubleshoot-maas.mdc` and the troubleshoot-maas skill. Do not hand-edit the
+`.cursor/rules/troubleshoot-maas.mdc` and the `troubleshoot-maas` skill. Do not hand-edit the
 skill copies independently; the sync workflow is the source of alignment.
 
 ## Git workflow (strict)
