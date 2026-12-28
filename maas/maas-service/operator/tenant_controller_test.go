@@ -12,7 +12,9 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	maasv1 "github.com/netcracker/qubership-maas/api/v1"
 	"github.com/netcracker/qubership-maas/model"
@@ -86,4 +88,42 @@ func TestReconcileSkipsTenantOfAnotherOperator(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, service.body)
 	assert.Empty(t, stored.Status.Conditions)
+}
+
+func TestReconcileIgnoresTenantThatIsGone(t *testing.T) {
+	scheme := runtime.NewScheme()
+	require.NoError(t, maasv1.AddToScheme(scheme))
+	k8s := fake.NewClientBuilder().WithScheme(scheme).Build()
+	service := &stubTenantService{}
+	reconciler := &TenantReconciler{Client: k8s, Tenants: service, MyNamespace: "maas"}
+
+	_, err := reconciler.Reconcile(context.Background(), ctrl.Request{
+		NamespacedName: types.NamespacedName{Namespace: "app", Name: "gone"},
+	})
+
+	require.NoError(t, err)
+	assert.Empty(t, service.body)
+}
+
+func TestReconcileReturnsStatusWriteError(t *testing.T) {
+	scheme := runtime.NewScheme()
+	require.NoError(t, maasv1.AddToScheme(scheme))
+	tenant := &maasv1.Tenant{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "app", Name: "acme", Generation: 1},
+		Spec:       maasv1.TenantSpec{OperatorNamespace: "maas", TenantName: "acme", ExternalID: "ext-1"},
+	}
+	statusWriteErr := errors.New("status write rejected")
+	base := fake.NewClientBuilder().WithScheme(scheme).WithObjects(tenant).WithStatusSubresource(tenant).Build()
+	k8s := interceptor.NewClient(base, interceptor.Funcs{
+		SubResourcePatch: func(ctx context.Context, c client.Client, _ string, obj client.Object, patch client.Patch, opts ...client.SubResourcePatchOption) error {
+			return statusWriteErr
+		},
+	})
+	reconciler := &TenantReconciler{Client: k8s, Tenants: &stubTenantService{}, MyNamespace: "maas"}
+
+	_, err := reconciler.Reconcile(context.Background(), ctrl.Request{
+		NamespacedName: types.NamespacedName{Namespace: "app", Name: "acme"},
+	})
+
+	require.ErrorIs(t, err, statusWriteErr)
 }

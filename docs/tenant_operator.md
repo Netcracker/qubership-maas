@@ -15,11 +15,11 @@ spec:
   externalId: 11111111-2222-4333-8444-555555555555
 ```
 
-| Field               | Mutable | Description                                                       |
-|---------------------|:-------:|-------------------------------------------------------------------|
-| `operatorNamespace` |   No    | Namespace of the MaaS instance that owns this resource.           |
-| `tenantName`        |   Yes   | Tenant display name, stored when the tenant is first registered. |
-| `externalId`        |   Yes   | Tenant identifier, used as `classifier.tenantId` on its topics.   |
+| Field               | Mutable | Description                                                      |
+|---------------------|:-------:|------------------------------------------------------------------|
+| `operatorNamespace` | No      | Namespace of the MaaS instance that owns this resource.          |
+| `tenantName`        | Yes     | Tenant display name, stored when the tenant is first registered. |
+| `externalId`        | Yes     | Tenant identifier, used as `classifier.tenantId` on its topics.  |
 
 All three fields are required, and the CRD schema rejects blank values. The tenant belongs to `metadata.namespace`.
 
