@@ -1,5 +1,5 @@
 lockfile_version: '4'
-apm_version: 0.38.0
+apm_version: 0.39.1
 manifest_targets:
 - claude
 - copilot
@@ -31,6 +31,10 @@ dependencies:
   local_path: ./agent-packages/troubleshoot-maas/
   content_hash: sha256:f14737fc2e5a384ff3ffd273adc66d55c2fa697886db685c9149965a6356f703
   is_dev: true
+  package_targets:
+  - claude
+  - copilot
+  - cursor
 deployments:
 - kind: project-relative
   target: claude
