@@ -5,13 +5,7 @@ permissions:
   packages: write
 
 on:
-  push:
-    paths:
-      - 'validation-image/**'
-  pull_request:
-    types: [ opened, synchronize, reopened ]
-    paths:
-      - 'validation-image/**'
+  workflow_dispatch: {}
 
 jobs:
   docker-build:

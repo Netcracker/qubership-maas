@@ -1,7 +1,7 @@
 rules:
   excessive-permissions:
     ignore:
-      - maas---build-on-push.yaml
+      - build.yaml
   secrets-inherit:
     ignore:
-      - maas---build-on-push.yaml
+      - build.yaml
