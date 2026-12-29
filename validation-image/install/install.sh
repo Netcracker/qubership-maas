@@ -19,7 +19,7 @@ chmod +x /bootstrap.sh
 chmod -R +x /scripts
 
 GSDK=https://dl.k8s.io/release
-curl -L "${GSDK}"/v1.36.6/bin/linux/amd64/kubectl  -o /bin/kubectl
+curl -L "${GSDK}"/v1.37.4/bin/linux/amd64/kubectl  -o /bin/kubectl
 chmod +x /bin/kubectl*
 
 exit 0
