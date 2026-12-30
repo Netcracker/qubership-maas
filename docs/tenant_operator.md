@@ -30,7 +30,7 @@ modifies them.
 |---------------------|:-------:|------------------------------------------------------------------|
 | `operatorNamespace` | No      | Namespace of the MaaS instance that owns this resource.          |
 | `tenantName`        | Yes     | Tenant display name, stored when the tenant is first registered. |
-| `tenantId`          | Yes     | Tenant identifier, stored as `externalId` in MaaS and used as `classifier.tenantId` on its topics. |
+| `tenantId`          | Yes     | Tenant ID (`externalId`); sets `classifier.tenantId` on topics.  |
 
 All three fields are required, and the CRD schema rejects blank values. The tenant belongs to `metadata.namespace`.
 
