@@ -29,6 +29,7 @@ import (
 	"github.com/netcracker/qubership-maas/keymanagement"
 	"github.com/netcracker/qubership-maas/monitoring"
 	"github.com/netcracker/qubership-maas/monitoring/discrepancy"
+	"github.com/netcracker/qubership-maas/operator"
 	"github.com/netcracker/qubership-maas/postdeploy"
 	"github.com/netcracker/qubership-maas/router"
 	"github.com/netcracker/qubership-maas/service/auth"
@@ -209,6 +210,14 @@ func main() {
 		log.InfoC(ctx, "Postdeploy actions finished")
 	} else {
 		log.InfoC(ctx, "Skip postdeploy actions due to dr mode in on")
+	}
+
+	if operator.Enabled() {
+		if !drMode.IsActive() {
+			log.InfoC(ctx, "MaaS operator is enabled but execution.mode is not active; skipping operator startup")
+		} else if err := operator.Start(ctx, tenantService); err != nil {
+			log.PanicC(ctx, "Failed to start MaaS operator: %v", err)
+		}
 	}
 
 	serverBind := configloader.GetOrDefaultString("http.server.bind", ":8080")

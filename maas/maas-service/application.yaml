@@ -50,3 +50,6 @@ discrepancy.metrics.interval: 5m
 
 # Migrate cr
 fallback.cr.apiversion: ""
+
+# In-process Kubernetes operator for MaaSTenant CRs (env OPERATOR_ENABLED)
+operator.enabled: false
