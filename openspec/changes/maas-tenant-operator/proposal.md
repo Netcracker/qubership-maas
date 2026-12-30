@@ -10,7 +10,7 @@ about them and creates no tenant topics for them.
 - Add the `maas.netcracker.com/v1` `MaaSTenant` custom resource.
 - Add an in-process operator, enabled by `OPERATOR_ENABLED`, that registers each claimed `MaaSTenant` through the
   existing tenant synchronization logic and reports `Ready=True`.
-- MVP: no finalizer, no controller-side validation, no cleanup on deletion or `externalId` change.
+- MVP: no finalizer, no controller-side validation, no cleanup on deletion or `tenantId` change.
 
 ## Capabilities
 

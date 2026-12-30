@@ -70,7 +70,7 @@ func (r *MaaSTenantReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 func (r *MaaSTenantReconciler) register(ctx context.Context, tenant *maasv1.MaaSTenant) error {
 	body, err := json.Marshal([]map[string]string{{
 		"name":       tenant.Spec.TenantName,
-		"externalId": tenant.Spec.ExternalID,
+		"externalId": tenant.Spec.TenantID,
 	}})
 	if err != nil {
 		return err

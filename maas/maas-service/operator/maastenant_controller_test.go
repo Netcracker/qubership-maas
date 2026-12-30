@@ -39,7 +39,7 @@ func reconcileTenant(t *testing.T, operatorNamespace string, service *stubTenant
 	key := types.NamespacedName{Namespace: "app", Name: "acme"}
 	tenant := &maasv1.MaaSTenant{
 		ObjectMeta: metav1.ObjectMeta{Namespace: key.Namespace, Name: key.Name, Generation: 1},
-		Spec:       maasv1.MaaSTenantSpec{OperatorNamespace: operatorNamespace, TenantName: "acme", ExternalID: "ext-1"},
+		Spec:       maasv1.MaaSTenantSpec{OperatorNamespace: operatorNamespace, TenantName: "acme", TenantID: "ext-1"},
 	}
 	k8s := fake.NewClientBuilder().WithScheme(scheme).WithObjects(tenant).WithStatusSubresource(tenant).Build()
 	reconciler := &MaaSTenantReconciler{Client: k8s, Tenants: service, MyNamespace: "maas"}
@@ -110,7 +110,7 @@ func TestReconcileReturnsStatusWriteError(t *testing.T) {
 	require.NoError(t, maasv1.AddToScheme(scheme))
 	tenant := &maasv1.MaaSTenant{
 		ObjectMeta: metav1.ObjectMeta{Namespace: "app", Name: "acme", Generation: 1},
-		Spec:       maasv1.MaaSTenantSpec{OperatorNamespace: "maas", TenantName: "acme", ExternalID: "ext-1"},
+		Spec:       maasv1.MaaSTenantSpec{OperatorNamespace: "maas", TenantName: "acme", TenantID: "ext-1"},
 	}
 	statusWriteErr := errors.New("status write rejected")
 	base := fake.NewClientBuilder().WithScheme(scheme).WithObjects(tenant).WithStatusSubresource(tenant).Build()

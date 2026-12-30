@@ -57,12 +57,13 @@ type MaaSTenantSpec struct {
 	// +kubebuilder:validation:Pattern=`\S`
 	TenantName string `json:"tenantName"`
 
-	// externalId is the tenant identifier written as classifier.tenantId on
-	// tenant topics. It is an opaque non-empty string.
+	// tenantId is the tenant identifier written as classifier.tenantId on
+	// tenant topics. It is stored as the MaaS API tenant's externalId. It is an
+	// opaque non-empty string.
 	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:MinLength=1
 	// +kubebuilder:validation:Pattern=`\S`
-	ExternalID string `json:"externalId"`
+	TenantID string `json:"tenantId"`
 }
 
 // MaaSTenantStatus defines the observed state of MaaSTenant.
@@ -96,7 +97,7 @@ type MaaSTenantStatus struct {
 // +kubebuilder:printcolumn:name="Phase",type="string",JSONPath=".status.phase"
 // +kubebuilder:printcolumn:name="Ready",type="string",JSONPath=".status.conditions[?(@.type=='Ready')].status"
 // +kubebuilder:printcolumn:name="TenantName",type="string",JSONPath=".spec.tenantName"
-// +kubebuilder:printcolumn:name="ExternalId",type="string",JSONPath=".spec.externalId"
+// +kubebuilder:printcolumn:name="TenantId",type="string",JSONPath=".spec.tenantId"
 // +kubebuilder:printcolumn:name="Age",type="date",JSONPath=".metadata.creationTimestamp"
 
 // MaaSTenant registers an active tenant in MaaS so tenant topics are created for it.
