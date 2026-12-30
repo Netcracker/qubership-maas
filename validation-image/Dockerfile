@@ -1,4 +1,4 @@
-FROM ghcr.io/netcracker/qubership-core-base:alpine-2.6.1@sha256:7be670fc57c243195c63597106413e1b0365381c2d186a71cb6d12fcffc2278b
+FROM ghcr.io/netcracker/qubership-core-base:alpine-2.6.4@sha256:95bfcde23bbcb41d4f193bf115a39b85a056eae9754510df21979e3a6ca7ffc8
 LABEL maintainer="qubership"
 
 ADD ./install /tmp/
